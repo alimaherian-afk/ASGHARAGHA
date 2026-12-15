@@ -1,4 +1,4 @@
-name: Build MSI
+name: Build Installer
 
 on:
   workflow_dispatch:
@@ -24,17 +24,38 @@ jobs:
         run: |
           pyinstaller --noconfirm --onefile --windowed --name VoiceBridge src/main.py
 
-      - name: Install WiX Toolset
+      - name: Install Inno Setup
         run: |
-          choco install wixtoolset -y
+          choco install innosetup -y
 
-      - name: Build MSI
+      - name: Build Setup EXE
         run: |
-          "C:\Program Files (x86)\WiX Toolset v3.11\bin\candle.exe" installer.wxs -o obj\
-          "C:\Program Files (x86)\WiX Toolset v3.11\bin\light.exe" obj\installer.wixobj -o VoiceBridge.msi
+          @"
+          [Setup]
+          AppName=VoiceBridge
+          AppVersion=1.0
+          DefaultDirName={autopf}\VoiceBridge
+          DefaultGroupName=VoiceBridge
+          OutputDir=installer_out
+          OutputBaseFilename=VoiceBridge-Setup
+          Compression=lzma
+          SolidCompression=yes
+          PrivilegesRequired=admin
 
-      - name: Upload MSI Artifact
+          [Files]
+          Source: "dist\VoiceBridge.exe"; DestDir: "{app}"; Flags: ignoreversion
+
+          [Icons]
+          Name: "{group}\VoiceBridge"; Filename: "{app}\VoiceBridge.exe"
+          Name: "{autodesktop}\VoiceBridge"; Filename: "{app}\VoiceBridge.exe"
+
+          [Run]
+          Filename: "{app}\VoiceBridge.exe"; Description: "Launch VoiceBridge"; Flags: nowait postinstall skipifsilent
+          "@ | Out-File -FilePath setup.iss -Encoding UTF8
+          "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" setup.iss
+
+      - name: Upload Installer
         uses: actions/upload-artifact@v4
         with:
-          name: VoiceBridge-MSI
-          path: VoiceBridge.msi
+          name: VoiceBridge-Setup
+          path: installer_out\VoiceBridge-Setup.exe
