@@ -1,6 +1,0 @@
-sounddevice
-numpy
-pycaw
-comtypes
-pystray
-pillow
