@@ -18,6 +18,17 @@ try:
 except Exception:
     pyttsx3 = None
 
+try:
+    import edge_tts
+    import asyncio
+except Exception:
+    edge_tts = None
+
+# صدای فارسی طبیعی و زنانه (آنلاین، رایگان). برای ترکمنی صدای آنلاین باکیفیت در
+# دسترس نیست، چون مایکروسافت صدای عصبی ترکمنی ندارد؛ برای آن از pyttsx3 (آفلاین)
+# استفاده می‌شود که معمولاً رباتیک‌تر است.
+EDGE_TTS_VOICE_FA = "fa-IR-DilaraNeural"
+
 
 CONFIG_PATH = Path.home() / ".voicebridge_studio.json"
 DEBUG_LOG_PATH = Path.home() / ".voicebridge_studio_debug.log"
@@ -258,6 +269,59 @@ def gemini_generate(cfg: dict, prompt: str, wav_bytes: bytes | None = None) -> s
     raise last_err or RuntimeError("خطای نامشخص در ارتباط با Gemini.")
 
 
+GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts"
+GEMINI_TTS_VOICE = "Zephyr"  # صدای زنانه و طبیعی؛ گزینه‌های دیگر: Sulafat, Vindemiatrix
+
+
+def gemini_tts_generate(cfg: dict, text: str) -> bytes:
+    """صدای طبیعی از متن با مدل TTS خودِ Gemini می‌سازد (روی همان کلید رایگان)
+    و بایت‌های WAV را برمی‌گرداند. چون مدل، زبانی و چندزبانه است، حتی برای
+    متن ترکمنی هم (با وجود نبودن در لیست رسمی زبان‌ها) تلاش می‌کند بخواند،
+    که معمولاً از pyttsx3 رباتیک به‌مراتب طبیعی‌تر است."""
+    api_key = (cfg.get("api_key") or "").strip()
+    if not api_key:
+        raise RuntimeError("کلید Gemini API تنظیم نشده است.")
+
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": text}]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {
+                "voiceConfig": {
+                    "prebuiltVoiceConfig": {"voiceName": GEMINI_TTS_VOICE}
+                }
+            },
+        },
+    }
+
+    q = urllib.parse.urlencode({"key": api_key})
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{GEMINI_TTS_MODEL}:generateContent?{q}"
+    )
+    _, data = http_json_request("POST", url, cfg, payload=payload, timeout=45)
+    candidates = data.get("candidates") or []
+    if not candidates:
+        raise RuntimeError("پاسخ صوتی خالی از Gemini TTS دریافت شد.")
+    parts = (candidates[0].get("content") or {}).get("parts") or []
+    for p in parts:
+        inline = p.get("inlineData") or p.get("inline_data")
+        if inline and inline.get("data"):
+            import base64
+            pcm_bytes = base64.b64decode(inline["data"])
+            # خروجی Gemini TTS: PCM 16-bit، تک‌کاناله، 24000Hz — تبدیل به WAV استاندارد
+            import io
+            import wave
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(24000)
+                wf.writeframes(pcm_bytes)
+            return buf.getvalue()
+    raise RuntimeError("داده صوتی در پاسخ Gemini TTS پیدا نشد.")
+
+
 def numpy_to_wav_bytes(audio: np.ndarray, sample_rate: int) -> bytes:
     import io
     import wave
@@ -273,19 +337,103 @@ def numpy_to_wav_bytes(audio: np.ndarray, sample_rate: int) -> bytes:
     return buf.getvalue()
 
 
-def speak_text_async(text: str, on_error=None):
+def _play_wav_bytes(wav_bytes: bytes):
+    import tempfile
+    import platform
+    out_path = os.path.join(tempfile.gettempdir(), "voicebridge_tts.wav")
+    with open(out_path, "wb") as f:
+        f.write(wav_bytes)
+    if platform.system() == "Windows":
+        os.startfile(out_path)  # noqa: پخش با پلیر پیش‌فرض ویندوز
+    else:
+        import subprocess
+        subprocess.Popen(["xdg-open", out_path])
+
+
+def speak_with_gemini_tts_async(cfg: dict, text: str, on_error=None, on_fallback=None):
+    """اولویت اول برای پخش صدا: TTS خودِ Gemini (روی همون کلید رایگان کاربر)،
+    چون طبیعی‌تره و برخلاف pyttsx3/edge-tts، برای متن ترکمنی هم تلاش می‌کنه
+    (مدل زبانیه و فقط به یه لیست زبان ثابت محدود نیست).
+    اگر به هر دلیلی (کوتا، خطای شبکه، مدل در دسترس نیست) شکست خورد،
+    on_fallback را صدا می‌زند تا با pyttsx3/edge-tts ادامه بدیم."""
     def _worker():
-        if pyttsx3 is None:
-            return
         try:
-            engine = pyttsx3.init()
-            engine.say(text)
-            engine.runAndWait()
-            engine.stop()
+            wav_bytes = gemini_tts_generate(cfg, text)
+            _play_wav_bytes(wav_bytes)
         except Exception as e:
-            if on_error:
-                on_error(str(e))
+            log_exception("speak_with_gemini_tts_async", e)
+            if on_fallback:
+                on_fallback()
+            else:
+                _speak_with_pyttsx3(text, on_error)
+
     threading.Thread(target=_worker, daemon=True).start()
+
+
+def speak_fa_text_async(text: str, on_error=None):
+    """پخش صدای فارسی طبیعی و زنانه با edge-tts (آنلاین، به‌عنوان جایگزین Gemini TTS).
+    اگر اینترنت/edge-tts در دسترس نبود، به pyttsx3 برمی‌گردد."""
+    def _worker():
+        if edge_tts is not None:
+            try:
+                import tempfile
+                import platform
+                out_path = os.path.join(tempfile.gettempdir(), "voicebridge_tts.mp3")
+
+                async def _gen():
+                    communicate = edge_tts.Communicate(text, EDGE_TTS_VOICE_FA, rate="+0%")
+                    await communicate.save(out_path)
+
+                asyncio.run(_gen())
+
+                if platform.system() == "Windows":
+                    os.startfile(out_path)  # noqa: پخش با پلیر پیش‌فرض ویندوز
+                else:
+                    import subprocess
+                    subprocess.Popen(["xdg-open", out_path])
+                return
+            except Exception as e:
+                log_exception("speak_fa_text_async (edge_tts)", e)
+                # اگر آنلاین نشد، برو سراغ pyttsx3
+
+        _speak_with_pyttsx3(text, on_error)
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+def speak_text_async(text: str, on_error=None):
+    """پخش صدا با pyttsx3 (آفلاین، آخرین راه‌حل اگر Gemini TTS در دسترس نبود)."""
+    threading.Thread(target=lambda: _speak_with_pyttsx3(text, on_error), daemon=True).start()
+
+
+def _speak_with_pyttsx3(text: str, on_error=None):
+    if pyttsx3 is None:
+        if on_error:
+            on_error("pyttsx3 نصب نیست")
+        return
+    try:
+        engine = pyttsx3.init()
+        # سرعت رو کمی کم می‌کنیم تا شمرده‌تر و قابل فهم‌تر باشه (پیش‌فرض ~200)
+        try:
+            engine.setProperty("rate", 165)
+        except Exception:
+            pass
+        # تلاش برای انتخاب یه صدای زنانه اگر روی سیستم موجود باشه
+        try:
+            for v in engine.getProperty("voices"):
+                name = (getattr(v, "name", "") or "").lower()
+                if "female" in name or "zira" in name or "dilara" in name:
+                    engine.setProperty("voice", v.id)
+                    break
+        except Exception:
+            pass
+        engine.say(text)
+        engine.runAndWait()
+        engine.stop()
+    except Exception as e:
+        log_exception("_speak_with_pyttsx3", e)
+        if on_error:
+            on_error(str(e))
 
 
 class VoiceBridgeApp:
@@ -332,7 +480,7 @@ class VoiceBridgeApp:
 
         tk.Label(
             self.root,
-            text="سلام فرشته جان این اپلیکیشن تقدیم به تو امیدوارم موفق شی",
+            text="سلام فرشته جان این اپلیکیشن تقدیم به تو امیدوارم موفق باشی فرشته عزیزم",
             fg="#facc15",
             bg="#0b1020",
             font=("Segoe UI", 12, "bold"),
@@ -379,7 +527,7 @@ class VoiceBridgeApp:
 
         self.btn_rec = tk.Button(
             bar,
-            text="(F4) شروع ضبط صدای ترکمنی",
+            text="(F4) شروع حالت زنده",
             bg="#16a34a",
             fg="white",
             font=("Segoe UI", 10, "bold"),
@@ -579,7 +727,9 @@ class VoiceBridgeApp:
             "2. روی «دریافت لیست مدل‌ها» بزن تا مدل فعالِ همان کلید انتخاب شود.\n"
             "3. اگر VPN روی حالت TUN است کادر پروکسی را خالی بگذار؛ اگر پورت HTTP داری "
             "مثلاً http://127.0.0.1:10809 وارد کن.\n"
-            "4. برای ضبط صدای ترکمنی از F4 استفاده کن."
+            "4. یک‌بار F4 (یا دکمه) را بزن = حالت زنده روشن می‌شود؛ فقط حرف بزن، "
+            "خودش با تشخیص سکوت جمله را می‌فرستد و دوباره آماده شنیدن می‌شود.\n"
+            "5. یک‌بار دیگر F4 را بزن = حالت زنده کاملاً خاموش می‌شود."
         )
         tk.Label(
             self.tab_help,
@@ -683,28 +833,61 @@ class VoiceBridgeApp:
     def clear_transcript(self):
         self.txt_transcript.delete("1.0", "end")
 
+    # ---- حالت زنده: با یک دکمه/کلید (F4) فعال/غیرفعال می‌شود. وقتی فعاله، خودش
+    # با تشخیص سکوت می‌فهمه کِی جمله تموم شده، می‌فرسته برای ترجمه، و بدون نیاز
+    # به کلیک دوباره به گوش دادن ادامه می‌ده. یک کلیک دیگه کلاً خاموشش می‌کنه. ----
+    SILENCE_RMS_THRESHOLD = 0.012   # زیر این مقدار = سکوت
+    SILENCE_HANG_SECONDS = 0.9      # این‌قدر سکوت پشت‌سرهم بعد از حرف‌زدن = پایان جمله
+    MIN_SPEECH_SECONDS = 0.4        # کمتر از این صدا، نویز حساب میشه و رد میشه
+
     def toggle_record(self):
         if not self.recording:
-            self.start_record()
+            self.start_live_mode()
         else:
-            self.stop_record_and_translate()
+            self.stop_live_mode()
 
-    def start_record(self):
+    def start_live_mode(self):
         self.save_settings_ui()
         sr = int(self.cfg.get("sample_rate", 16000))
         dev_idx = parse_device_index(self.cfg.get("mic_device", ""))
-        self.rec_frames = []
         self.recording = True
-        self.rec_started_at = time.time()
-        self.btn_rec.config(text="(F4) توقف و ترجمه", bg="#dc2626")
-        self.status_lbl.config(text="در حال ضبط...")
+        self._live_utterance_frames = []
+        self._live_is_speaking = False
+        self._live_silence_started_at = None
+        self._live_speech_started_at = None
+        self.btn_rec.config(text="(F4) توقف حالت زنده 🔴", bg="#dc2626")
+        self.status_lbl.config(text="حالت زنده روشن — فقط حرف بزن...")
 
         def _cb(indata, frames, time_info, status):
-            if self.recording:
-                self.rec_frames.append(indata.copy())
-                rms = float(np.sqrt(np.mean(np.square(indata))))
-                pct = min(100, int(rms * 400))
-                self.ui_queue.put(("level", pct))
+            if not self.recording:
+                return
+            rms = float(np.sqrt(np.mean(np.square(indata))))
+            pct = min(100, int(rms * 400))
+            self.ui_queue.put(("level", pct))
+
+            now = time.time()
+            is_loud = rms >= self.SILENCE_RMS_THRESHOLD
+
+            if is_loud:
+                if not self._live_is_speaking:
+                    self._live_is_speaking = True
+                    self._live_speech_started_at = now
+                self._live_silence_started_at = None
+                self._live_utterance_frames.append(indata.copy())
+            elif self._live_is_speaking:
+                # هنوز تو حال حرف زدنیم ولی این فریم ساکته؛ یکم بافر بگیر تا کلمه قطع نشه
+                self._live_utterance_frames.append(indata.copy())
+                if self._live_silence_started_at is None:
+                    self._live_silence_started_at = now
+                elif now - self._live_silence_started_at >= self.SILENCE_HANG_SECONDS:
+                    # سکوت کافی = جمله تموم شد؛ بفرست برای ترجمه و دوباره آماده شنیدن شو
+                    speech_len = now - (self._live_speech_started_at or now)
+                    frames_to_send = self._live_utterance_frames
+                    self._live_utterance_frames = []
+                    self._live_is_speaking = False
+                    self._live_silence_started_at = None
+                    if speech_len >= self.MIN_SPEECH_SECONDS and frames_to_send:
+                        self.ui_queue.put(("live_segment", frames_to_send))
 
         try:
             self.rec_stream = sd.InputStream(
@@ -717,12 +900,13 @@ class VoiceBridgeApp:
             self.rec_stream.start()
         except Exception as e:
             self.recording = False
-            self.btn_rec.config(text="(F4) شروع ضبط صدای ترکمنی", bg="#16a34a")
+            self.btn_rec.config(text="(F4) شروع حالت زنده", bg="#16a34a")
             self.append_transcript(f"[خطای میکروفون]: {e}")
 
-    def stop_record_and_translate(self):
+    def stop_live_mode(self):
         self.recording = False
-        self.btn_rec.config(text="(F4) شروع ضبط صدای ترکمنی", bg="#16a34a")
+        self.btn_rec.config(text="(F4) شروع حالت زنده", bg="#16a34a")
+        self.status_lbl.config(text="(F4) آماده")
         try:
             if self.rec_stream:
                 self.rec_stream.stop()
@@ -730,15 +914,13 @@ class VoiceBridgeApp:
         except Exception:
             pass
         self.rec_stream = None
+        self._live_utterance_frames = []
 
-        if not self.rec_frames:
-            self.status_lbl.config(text="(F4) آماده")
-            return
-
-        audio = np.concatenate(self.rec_frames, axis=0).reshape(-1)
+    def _translate_segment(self, frames):
+        audio = np.concatenate(frames, axis=0).reshape(-1)
         sr = int(self.cfg.get("sample_rate", 16000))
         wav_bytes = numpy_to_wav_bytes(audio, sr)
-        self.status_lbl.config(text="در حال ترجمه صوت...")
+        self.ui_queue.put(("status_ok", "در حال ترجمه... (و همچنان در حال شنیدن)"))
 
         def _worker():
             try:
@@ -748,10 +930,12 @@ class VoiceBridgeApp:
                 )
                 out = gemini_generate(self.cfg, prompt, wav_bytes=wav_bytes)
                 self.ui_queue.put(("transcript", f"[ترکمنی ← فارسی]: {out}"))
-                self.ui_queue.put(("status_ok", "(F4) آماده"))
+                if self.recording:
+                    self.ui_queue.put(("status_ok", "حالت زنده روشن — فقط حرف بزن..."))
             except Exception as e:
                 self.ui_queue.put(("transcript", f"[خطای ارتباط با Gemini]: {e}"))
-                self.ui_queue.put(("status_err", "خطا در ارتباط"))
+                if self.recording:
+                    self.ui_queue.put(("status_ok", "حالت زنده روشن — فقط حرف بزن..."))
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -772,7 +956,14 @@ class VoiceBridgeApp:
                 self.ui_queue.put(("tk_out", out))
                 self.ui_queue.put(("status_ok", "(F4) آماده"))
                 if self.cfg.get("auto_speak_turkmen", True):
-                    speak_text_async(out, on_error=lambda err: self.ui_queue.put(("status_err", err)))
+                    speak_with_gemini_tts_async(
+                        self.cfg,
+                        out,
+                        on_error=lambda err: self.ui_queue.put(("status_err", err)),
+                        on_fallback=lambda: speak_text_async(
+                            out, on_error=lambda err: self.ui_queue.put(("status_err", err))
+                        ),
+                    )
             except Exception as e:
                 self.ui_queue.put(("tk_out", f"[خطای ارتباط با Gemini]: {e}"))
                 self.ui_queue.put(("status_err", "خطا در ارتباط"))
@@ -810,6 +1001,8 @@ class VoiceBridgeApp:
                 self.status_lbl.config(text=payload[:60])
             elif kind == "show_popup":
                 messagebox.showinfo("نتیجه تست اتصال", payload)
+            elif kind == "live_segment":
+                self._translate_segment(payload)
 
         self.root.after(120, self._drain_queue)
 
