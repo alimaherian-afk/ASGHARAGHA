@@ -1,0 +1,40 @@
+name: Build MSI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build EXE
+        run: |
+          pyinstaller --noconfirm --onefile --windowed --name VoiceBridge src/main.py
+
+      - name: Install WiX Toolset
+        run: |
+          choco install wixtoolset -y
+
+      - name: Build MSI
+        run: |
+          "C:\Program Files (x86)\WiX Toolset v3.11\bin\candle.exe" installer.wxs -o obj\
+          "C:\Program Files (x86)\WiX Toolset v3.11\bin\light.exe" obj\installer.wixobj -o VoiceBridge.msi
+
+      - name: Upload MSI Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceBridge-MSI
+          path: VoiceBridge.msi
