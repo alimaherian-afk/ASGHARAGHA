@@ -20,11 +20,31 @@ except Exception:
 
 
 CONFIG_PATH = Path.home() / ".voicebridge_studio.json"
+DEBUG_LOG_PATH = Path.home() / ".voicebridge_studio_debug.log"
 DEFAULT_MODELS = [
     "gemini-2.5-flash",
     "gemini-2.0-flash",
     "gemini-1.5-flash",
 ]
+
+
+def log_debug(msg: str) -> None:
+    """هر پیام رو با زمان دقیق تو یه فایل لاگ کنار کانفیگ ذخیره می‌کنه.
+    برای دیباگ، همیشه این فایل رو بعد از هر تست چک کن:
+    %USERPROFILE%\\.voicebridge_studio_debug.log
+    """
+    try:
+        line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n"
+        with open(DEBUG_LOG_PATH, "a", encoding="utf-8") as f:
+            f.write(line)
+    except Exception:
+        pass
+
+
+def log_exception(context: str, exc: Exception) -> None:
+    import traceback
+    tb = traceback.format_exc()
+    log_debug(f"EXCEPTION in {context}: {exc!r}\n{tb}")
 
 
 def load_config() -> dict:
@@ -99,6 +119,7 @@ def build_opener(cfg: dict):
             "http": proxy_url,
             "https": proxy_url,
         }
+        log_debug(f"build_opener: استفاده از پروکسی دستی (از تنظیمات برنامه) = {proxy_url}")
         return urllib.request.build_opener(urllib.request.ProxyHandler(handlers))
 
     if use_env:
@@ -108,13 +129,26 @@ def build_opener(cfg: dict):
             raise RuntimeError(
                 "متغیر محیطی SOCKS تشخیص داده شد؛ برای اتصال مستقیم از حالت TUN یا HTTP Proxy استفاده کن."
             )
+        log_debug(
+            "build_opener: حالت env_proxy فعال است. "
+            f"HTTPS_PROXY={env_https!r} HTTP_PROXY={env_http!r} "
+            "(اگر این دو مقدار خالی نیستند ولی چیزی روی آن پورت گوش نمی‌دهد، "
+            "دقیقاً همین باعث خطای 'actively refused' می‌شود)"
+        )
         return urllib.request.build_opener(urllib.request.ProxyHandler())
 
+    log_debug("build_opener: اتصال مستقیم، بدون هیچ پروکسی (proxy_url خالی و use_env_proxy خاموش است)")
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def http_json_request(method: str, url: str, cfg: dict, payload: dict | None = None, timeout: int = 45):
-    opener = build_opener(cfg)
+    log_debug(f"http_json_request: {method} {url}")
+    try:
+        opener = build_opener(cfg)
+    except Exception as e:
+        log_exception("build_opener", e)
+        raise
+
     data = None
     headers = {"Content-Type": "application/json; charset=utf-8"}
     if payload is not None:
@@ -124,6 +158,7 @@ def http_json_request(method: str, url: str, cfg: dict, payload: dict | None = N
     try:
         with opener.open(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
+            log_debug(f"http_json_request: پاسخ موفق، status={resp.status}")
             return resp.status, json.loads(raw) if raw else {}
     except urllib.error.HTTPError as e:
         body = ""
@@ -141,9 +176,16 @@ def http_json_request(method: str, url: str, cfg: dict, payload: dict | None = N
                 detail = f"{status}: {msg}".strip(": ")
         except Exception:
             pass
+        log_debug(f"http_json_request: HTTPError {e.code} detail={detail!r} url={url}")
         raise RuntimeError(f"HTTP Error {e.code}: {detail or e.reason}") from e
     except urllib.error.URLError as e:
-        raise RuntimeError(f"خطای شبکه/پروکسی: {e.reason}") from e
+        log_exception("http_json_request (URLError)", e)
+        raise RuntimeError(
+            f"خطای شبکه/پروکسی: {e.reason} — جزئیات کامل در فایل لاگ ذخیره شد:\n{DEBUG_LOG_PATH}"
+        ) from e
+    except Exception as e:
+        log_exception("http_json_request (نامشخص)", e)
+        raise RuntimeError(f"خطای غیرمنتظره: {e!r} — جزئیات در فایل لاگ: {DEBUG_LOG_PATH}") from e
 
 
 def fetch_gemini_models(cfg: dict) -> list[str]:
@@ -474,6 +516,17 @@ class VoiceBridgeApp:
             activebackground="#0b1020",
         ).grid(row=3, column=0, sticky="w", pady=4)
 
+        tk.Button(
+            grid,
+            text="تست اتصال سریع (برای دیباگ)",
+            bg="#7c3aed",
+            fg="white",
+            relief="flat",
+            padx=10,
+            pady=3,
+            command=lambda: self.run_connection_test(),
+        ).grid(row=3, column=1, sticky="w", padx=(10, 0))
+
         add_row(4, "میکروفون (ورودی):")
         self.cmb_mic = ttk.Combobox(grid, values=inputs, width=55)
         self.cmb_mic.grid(row=4, column=0, sticky="w", pady=6)
@@ -582,6 +635,37 @@ class VoiceBridgeApp:
         self.cfg["auto_speak_turkmen"] = bool(self.var_auto_speak.get())
         save_config(self.cfg)
         self.status_lbl.config(text="تنظیمات ذخیره شد")
+
+    def run_connection_test(self):
+        self.save_settings_ui()
+        self.status_lbl.config(text="در حال تست اتصال...")
+
+        def _worker():
+            proxy_url = (self.cfg.get("proxy_url") or "").strip()
+            use_env = bool(self.cfg.get("use_env_proxy", True))
+            env_https = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or "(خالی)"
+            env_http = os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or "(خالی)"
+
+            info = (
+                f"پروکسی دستی تنظیمات برنامه: {proxy_url or '(خالی)'}\n"
+                f"استفاده از پروکسی محیطی فعال: {use_env}\n"
+                f"HTTPS_PROXY سیستم: {env_https}\n"
+                f"HTTP_PROXY سیستم: {env_http}"
+            )
+            log_debug(f"run_connection_test: {info}")
+
+            try:
+                models = fetch_gemini_models(self.cfg)
+                msg = f"✅ اتصال موفق! {len(models)} مدل دریافت شد.\n\n{info}"
+            except Exception as e:
+                msg = (
+                    f"❌ اتصال ناموفق:\n{e}\n\n{info}\n\n"
+                    f"جزئیات کامل و traceback در فایل لاگ ذخیره شد:\n{DEBUG_LOG_PATH}"
+                )
+            self.ui_queue.put(("status_err", "تست اتصال انجام شد (جزئیات در پاپ‌آپ)"))
+            self.ui_queue.put(("show_popup", msg))
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def refresh_models_async(self):
         self.save_settings_ui()
@@ -724,6 +808,8 @@ class VoiceBridgeApp:
                 self.status_lbl.config(text=payload)
             elif kind == "status_err":
                 self.status_lbl.config(text=payload[:60])
+            elif kind == "show_popup":
+                messagebox.showinfo("نتیجه تست اتصال", payload)
 
         self.root.after(120, self._drain_queue)
 
