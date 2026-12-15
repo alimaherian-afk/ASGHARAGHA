@@ -22,11 +22,11 @@ jobs:
           if (Test-Path requirements.txt) {
             pip install -r requirements.txt
           }
-          pip install sounddevice numpy pyttsx3 pyinstaller
+          pip install sounddevice numpy pyttsx3 edge-tts pyinstaller pillow
 
       - name: Build EXE
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name VoiceBridge main.py
+          pyinstaller --noconfirm --onefile --windowed --name VoiceBridge --icon=icon.ico main.py
 
       - name: Install Inno Setup
         run: |
