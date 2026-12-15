@@ -22,9 +22,9 @@ except Exception:
 CONFIG_PATH = Path.home() / ".voicebridge_studio.json"
 DEBUG_LOG_PATH = Path.home() / ".voicebridge_studio_debug.log"
 DEFAULT_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-    "gemini-1.5-flash",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
 ]
 
 
@@ -50,7 +50,7 @@ def log_exception(context: str, exc: Exception) -> None:
 def load_config() -> dict:
     defaults = {
         "api_key": "",
-        "model": "gemini-2.5-flash",
+        "model": "gemini-4-hydrogen",
         "proxy_url": "",
         "use_env_proxy": True,
         "mic_device": "",
@@ -216,7 +216,7 @@ def gemini_generate(cfg: dict, prompt: str, wav_bytes: bytes | None = None) -> s
     if not api_key:
         raise RuntimeError("کلید Gemini API تنظیم نشده است.")
 
-    model = (cfg.get("model") or "gemini-2.5-flash").strip()
+    model = (cfg.get("model") or "gemini-4-hydrogen").strip()
     if model.startswith("models/"):
         model = model.split("/", 1)[1]
 
@@ -594,7 +594,7 @@ class VoiceBridgeApp:
         self.ent_api_key.delete(0, "end")
         self.ent_api_key.insert(0, self.cfg.get("api_key", ""))
 
-        model = self.cfg.get("model", "gemini-2.5-flash")
+        model = self.cfg.get("model", "gemini-4-hydrogen")
         vals = list(self.cmb_model["values"])
         if model and model not in vals:
             vals.insert(0, model)
@@ -627,7 +627,7 @@ class VoiceBridgeApp:
 
     def save_settings_ui(self):
         self.cfg["api_key"] = self.ent_api_key.get().strip()
-        self.cfg["model"] = self.cmb_model.get().strip() or "gemini-2.5-flash"
+        self.cfg["model"] = self.cmb_model.get().strip() or "gemini-4-hydrogen"
         self.cfg["proxy_url"] = self.ent_proxy.get().strip()
         self.cfg["use_env_proxy"] = bool(self.var_env_proxy.get())
         self.cfg["mic_device"] = self.cmb_mic.get().strip()
