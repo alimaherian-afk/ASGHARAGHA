@@ -31,7 +31,7 @@ jobs:
       - name: Build Setup EXE
         shell: pwsh
         run: |
-          @'
+          $iss = @'
           [Setup]
           AppName=VoiceBridge
           AppVersion=1.0
@@ -52,16 +52,15 @@ jobs:
 
           [Run]
           Filename: "{app}\VoiceBridge.exe"; Description: "Launch VoiceBridge"; Flags: nowait postinstall skipifsilent
-          '@ | Set-Content -Path setup.iss -Encoding UTF8
+          '@
+          Set-Content -Path setup.iss -Value $iss -Encoding UTF8
 
-          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            $iscc = (Get-Command ISCC.exe -ErrorAction Stop).Source
-          }
+          $iscc = Get-ChildItem "C:\Program Files (x86)\Inno Setup*\ISCC.exe","C:\Program Files\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $iscc) { throw "ISCC.exe not found" }
           & $iscc setup.iss
 
       - name: Upload Installer
         uses: actions/upload-artifact@v4
         with:
           name: VoiceBridge-Setup
-          path: installer_out\VoiceBridge-Setup.exe
+          path: installer_out/VoiceBridge-Setup.exe
