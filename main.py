@@ -55,7 +55,6 @@ try:
 except Exception:
     pass
 
-# مدل‌های فعال Groq (مدل‌های منسوخ حذف شدند)
 GROQ_MODELS = [
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
@@ -186,12 +185,10 @@ def load_config() -> dict:
         except Exception as e:
             log_exception("load_config", e)
 
-    # مهاجرت خودکار از مدل‌های منسوخ Groq
     gm = str(defaults.get("groq_model") or "").strip()
     if not gm or gm in DEPRECATED_GROQ_MODELS or gm not in GROQ_MODELS:
         defaults["groq_model"] = GROQ_MODELS[0]
 
-    # مهاجرت Whisper منسوخ
     wm = str(defaults.get("groq_whisper_model") or "").strip()
     if not wm or "distil" in wm.lower():
         defaults["groq_whisper_model"] = "whisper-large-v3-turbo"
@@ -259,9 +256,8 @@ def build_opener(cfg: dict):
     if use_env:
         env_https = (os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or "").strip()
         env_http = (os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or "").strip()
-        # جلوگیری از کرش urllib در صورت وجود SOCKS در متغیرهای محیطی
         if env_https.lower().startswith("socks") or env_http.lower().startswith("socks"):
-            log_debug("SOCKS env var detected; bypassing env proxy to prevent urllib crash")
+            log_debug("SOCKS env var detected; bypassing env proxy")
             return urllib.request.build_opener(urllib.request.ProxyHandler({}))
         return urllib.request.build_opener(urllib.request.ProxyHandler())
 
@@ -284,7 +280,6 @@ def http_request(
     }
     if headers:
         req_headers.update(headers)
-    # اگر هدر Content-Type ست نشده بود، پیش‌فرض نگذاریم تا multipart خراب نشود
     req = urllib.request.Request(url=url, data=data, headers=req_headers, method=method)
     try:
         with opener.open(req, timeout=timeout) as resp:
@@ -493,8 +488,9 @@ def groq_translate_text(cfg: dict, text: str, direction: str, history: list[str]
             last_err = e
             msg = str(e)
             low = msg.lower()
-            # اگر مدل منسوخ/ناموجود بود یا Rate Limit خورد، مدل بعدی را امتحان کن
-            if any(k in low for k in ("429", "rate", "403", "404", "400", "decommission", "model", "access denied")):
+            if "403" in low:
+                raise
+            if any(k in low for k in ("429", "rate", "404", "400", "decommission", "model", "access denied")):
                 log_debug(f"Groq model {model} failed ({msg}), trying next fallback...")
                 continue
             raise
@@ -521,7 +517,6 @@ def fetch_gemini_models(cfg: dict) -> list[str]:
             continue
     if not models:
         raise RuntimeError("مدلی با قابلیت generateContent پیدا نشد؛ کلید یا VPN را بررسی کن.")
-    # اولویت به مدل‌های پیش‌فرض
     preferred = [m for m in GEMINI_MODELS if m in models]
     rest = [m for m in models if m not in preferred]
     return preferred + rest
@@ -691,7 +686,6 @@ class VoiceBridgeEngine:
         for k, v in new_cfg.items():
             if k in self.cfg:
                 self.cfg[k] = v
-        # اگر کاربر مدل منسوخ فرستاد، به مدل معتبر تبدیل کن
         gm = str(self.cfg.get("groq_model") or "").strip()
         if gm in DEPRECATED_GROQ_MODELS or not gm:
             self.cfg["groq_model"] = GROQ_MODELS[0]
@@ -876,7 +870,7 @@ class VoiceBridgeEngine:
         elif has_gemini:
             return _run_gemini()
         else:
-            raise RuntimeError("لطفاً در تنظیمات حداقل یک کلید Groq API (رایگان) یا Gemini API وارد کنید.")
+            raise RuntimeError("لطفاً در تنظیمات حداقل یک کلید Groq API یا Gemini API وارد کنید.")
 
     def _segment_worker(self):
         while True:
@@ -1071,7 +1065,7 @@ class VoiceBridgeEngine:
                     except Exception as e:
                         msg = str(e)
                         if "403" in msg:
-                            results.append("❌ Groq: HTTP 403 (IP/VPN یا کلودفلر مسدود کرده — سرور VPN را عوض کن یا از Gemini استفاده کن)")
+                            results.append("❌ Groq: HTTP 403 (IP/VPN مسدود شده — سرور VPN را عوض کن یا از Gemini استفاده کن)")
                         else:
                             results.append(f"❌ خطای Groq: {msg}")
                 else:
