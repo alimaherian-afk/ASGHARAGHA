@@ -9,22 +9,25 @@
 <body>
   <div class="bg-orb orb-1"></div>
   <div class="bg-orb orb-2"></div>
+  <div class="bg-grid"></div>
 
   <div class="app-shell">
     <!-- Header -->
     <header class="glass-card header">
       <div class="brand">
-        <div class="logo-dot"></div>
+        <div class="logo-3d">
+          <div class="logo-core"></div>
+        </div>
         <div>
-          <h1>VoiceBridge <span class="pro-tag">STUDIO PRO</span></h1>
-          <p class="subtitle">مترجم هم‌زمان صوتی ترکمنی ↔ فارسی • مکالمه طولانی و طبیعی</p>
+          <h1>VoiceBridge <span class="pro-tag">STUDIO 3D PRO</span></h1>
+          <p class="subtitle">مترجم هم‌زمان صوتی ترکمنی ↔ فارسی • موتور هوشمند و نوار صدای سه‌بعدی</p>
         </div>
       </div>
 
       <div class="header-actions">
         <div id="statusBadge" class="status-pill">
           <span class="pulse-dot"></span>
-          <span id="statusText">آماده به کار • F4 ترکمنی / F5 فارسی</span>
+          <span id="statusText">آماده • F4 ترکمنی / F5 فارسی</span>
         </div>
         <nav class="tabs">
           <button class="tab-btn active" data-tab="room">🎙️ اتاق مکالمه</button>
@@ -39,13 +42,19 @@
       ✨ سلام فرشته جان، این اپلیکیشن با عشق تقدیم به تو؛ امیدوارم همیشه بدرخشی و موفق باشی ✨
     </div>
 
-    <!-- Live Visualizer Bar -->
+    <!-- 3D Voice Visualizer Stage -->
     <section class="glass-card visualizer-bar">
       <div class="viz-meta">
-        <span id="vizLabel" class="viz-label">نوار صدا: خاموش</span>
+        <div class="viz-left">
+          <span class="viz-3d-chip">🎚️ نوار صدای 3D</span>
+          <span id="vizModeBadge" class="viz-mode-badge">حالت آماده</span>
+        </div>
         <span id="vizPercent" class="viz-percent">0%</span>
       </div>
-      <canvas id="waveCanvas" height="44"></canvas>
+      <div class="viz-3d-stage">
+        <canvas id="waveCanvas"></canvas>
+        <div class="viz-floor"></div>
+      </div>
     </section>
 
     <!-- Tab: Conversation Room -->
@@ -97,12 +106,12 @@
         <div class="settings-grid">
           <!-- AI Engine Section -->
           <div class="setting-group">
-            <h3>🧠 موتور هوش مصنوعی و سهمیه مکالمه</h3>
+            <h3>🧠 موتور هوش مصنوعی و ترجمه</h3>
             <label>
               <span>حالت انتخاب موتور</span>
               <select id="cfgProviderMode">
-                <option value="hybrid_groq_first">خودکار (اول Groq رایگان برای مکالمه ۳-۴ ساعته + پشتیبان Gemini)</option>
-                <option value="groq_only">فقط Groq (کاملاً رایگان و پرسرعت)</option>
+                <option value="hybrid_groq_first">خودکار (اول Groq + پشتیبان Gemini)</option>
+                <option value="groq_only">فقط Groq</option>
                 <option value="gemini_only">فقط Gemini</option>
               </select>
             </label>
@@ -111,7 +120,7 @@
               <input id="cfgGroqKey" type="password" placeholder="gsk_..." />
             </label>
             <label>
-              <span>مدل ترجمه Groq</span>
+              <span>مدل ترجمه Groq (مدل‌های فعال)</span>
               <select id="cfgGroqModel"></select>
             </label>
             <label>
@@ -129,11 +138,11 @@
 
           <!-- Voice & TTS Section -->
           <div class="setting-group">
-            <h3>🔊 گوینده طبیعی و بدون رباتی‌شدن</h3>
+            <h3>🔊 گوینده طبیعی و تنظیمات شبکه</h3>
             <label>
               <span>موتور گوینده (TTS)</span>
               <select id="cfgTtsMode">
-                <option value="edge_first">Edge TTS عصبی (کاملاً رایگان و نامحدود + بهینه‌سازی ترکمنی)</option>
+                <option value="edge_first">Edge TTS عصبی (رایگان + بهینه‌سازی ترکمنی)</option>
                 <option value="gemini_first">اول Gemini TTS + سوییچ خودکار روی Edge TTS</option>
               </select>
             </label>
@@ -196,7 +205,7 @@
               </label>
               <label class="checkbox-row">
                 <input id="cfgPauseDuringTts" type="checkbox" />
-                <span>مکث موقت میکروفون حین پخش (فقط اگر بدون هندزفری و روی اسپیکر هستید روشن کنید)</span>
+                <span>مکث موقت میکروفون حین پخش (در صورت استفاده از اسپیکر روشن کنید)</span>
               </label>
             </div>
           </div>
@@ -217,9 +226,10 @@
       <div class="glass-card help-card">
         <h3>📘 راهنمای سریع مکالمه طولانی و روان</h3>
         <ul>
-          <li><strong>چطور ۳ تا ۴ ساعت رایگان مکالمه کنیم؟</strong> کافیست از سایت <code>console.groq.com</code> یک کلید رایگان بگیرید (نیاز به کارت بانکی ندارد) و در تب تنظیمات وارد کنید. موتور Groq در پلن رایگان تا ۲٬۰۰۰ درخواست صوتی در روز و ۷٬۲۰۰ ثانیه صوت در ساعت پشتیبانی می‌کند.</li>
-          <li><strong>چرا دیگر حرف‌تان وسط جمله قطع نمی‌شود؟</strong> زمان مکث پایان جمله به‌صورت پیش‌فرض روی <code>1.35 ثانیه</code> تنظیم شده، یک بافر پیش‌ضبط ۰.۵ ثانیه‌ای برای نپریدن اول کلمه اضافه شده و هنگام پخش صدای ترکمنی، میکروفون بسته نمی‌شود.</li>
-          <li><strong>کلیدهای میانبر:</strong> با <code>F4</code> شنیدن ترکمنی (زیرنویس فارسی) و با <code>F5</code> صحبت فارسی و پخش هم‌زمان ترکمنی را روشن یا خاموش کنید.</li>
+          <li><strong>چطور ۳ تا ۴ ساعت مکالمه کنیم؟</strong> از سایت <code>console.groq.com</code> یک کلید رایگان بگیرید و در تب تنظیمات وارد کنید. مدل‌های جدید مثل <code>openai/gpt-oss-120b</code> و <code>llama-3.3-70b-versatile</code> جایگزین مدل‌های منسوخ شده‌اند.</li>
+          <li><strong>اگر Groq خطای 403 داد چه کنیم؟</strong> سرور VPN خود را عوض کنید یا حالت موتور را روی «خودکار» یا «فقط Gemini» بگذارید تا برنامه بدون توقف از Gemini استفاده کند.</li>
+          <li><strong>چرا حرف‌تان وسط جمله قطع نمی‌شود؟</strong> زمان مکث پایان جمله روی <code>1.35 ثانیه</code> تنظیم شده و بافر پیش‌ضبط اول کلمه را حفظ می‌کند.</li>
+          <li><strong>کلیدهای میانبر:</strong> <code>F4</code> شنیدن ترکمنی و <code>F5</code> صحبت فارسی؛ <code>Ctrl+Q</code> خروج از برنامه.</li>
         </ul>
       </div>
     </main>

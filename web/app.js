@@ -24,8 +24,8 @@ const el = (id) => document.getElementById(id);
 
 let currentLevel = 0;
 let liveMode = null;
-const barCount = 42;
-let barHeights = new Array(barCount).fill(0.06);
+const barCount = 26;
+let barHeights = new Array(barCount).fill(0.08);
 
 function showToast(msg, ms = 4000) {
   const t = el("toast");
@@ -37,7 +37,7 @@ function showToast(msg, ms = 4000) {
 }
 
 // ============================================================
-// 🎨 سیستم منوی کشویی سه‌بعدی سفارشی (Floating 3D Dropdown)
+// 🎨 3D Floating Custom Select
 // ============================================================
 let activeSelect = null;
 let activeTrigger = null;
@@ -50,7 +50,7 @@ function ensureFloatingMenu() {
   document.body.appendChild(floatingMenu);
 
   window.addEventListener("resize", () => closeFloatingMenu());
-  document.addEventListener("scroll", (e) => {
+  document.addEventListener("scroll", () => {
     if (floatingMenu && floatingMenu.classList.contains("open")) {
       closeFloatingMenu();
     }
@@ -73,19 +73,14 @@ function ensureFloatingMenu() {
 }
 
 function closeFloatingMenu() {
-  if (floatingMenu) {
-    floatingMenu.classList.remove("open");
-  }
-  if (activeTrigger) {
-    activeTrigger.classList.remove("open");
-  }
+  if (floatingMenu) floatingMenu.classList.remove("open");
+  if (activeTrigger) activeTrigger.classList.remove("open");
   activeSelect = null;
   activeTrigger = null;
 }
 
 function openFloatingMenu(selectEl, triggerEl) {
   const menu = ensureFloatingMenu();
-
   if (activeSelect === selectEl && menu.classList.contains("open")) {
     closeFloatingMenu();
     return;
@@ -93,17 +88,16 @@ function openFloatingMenu(selectEl, triggerEl) {
 
   activeSelect = selectEl;
   activeTrigger = triggerEl;
-
   menu.innerHTML = "";
-  const options = [...selectEl.options];
 
+  const options = [...selectEl.options];
   if (!options.length) {
     const emptyDiv = document.createElement("div");
     emptyDiv.className = "cselect-option disabled";
     emptyDiv.textContent = "گزینه‌ای موجود نیست";
     menu.appendChild(emptyDiv);
   } else {
-    options.forEach((opt, idx) => {
+    options.forEach((opt) => {
       const item = document.createElement("div");
       item.className = "cselect-option";
       if (opt.value === selectEl.value) item.classList.add("selected");
@@ -131,16 +125,14 @@ function openFloatingMenu(selectEl, triggerEl) {
     });
   }
 
-  // محاسبه موقعیت دقیق شناور
   const rect = triggerEl.getBoundingClientRect();
   const menuWidth = Math.max(rect.width, 220);
   menu.style.width = `${menuWidth}px`;
 
-  // رندر اولیه برای گرفتن ارتفاع
   menu.style.visibility = "hidden";
   menu.style.display = "flex";
   menu.classList.add("open");
-  const menuHeight = Math.min(menu.scrollHeight + 8, 290);
+  const menuHeight = Math.min(menu.scrollHeight + 8, 300);
 
   let top = rect.bottom + 6;
   if (top + menuHeight > window.innerHeight - 10) {
@@ -159,17 +151,14 @@ function openFloatingMenu(selectEl, triggerEl) {
   menu.style.top = `${top}px`;
   menu.style.left = `${left}px`;
   menu.style.visibility = "visible";
-
   triggerEl.classList.add("open");
 }
 
 function refreshCustomSelect(selectEl) {
   const wrapper = selectEl._cselectWrapper;
   if (!wrapper) return;
-  const trigger = wrapper.querySelector(".cselect-trigger");
   const label = wrapper.querySelector(".cselect-label");
-  if (!trigger || !label) return;
-
+  if (!label) return;
   const selectedOpt = selectEl.options[selectEl.selectedIndex];
   label.textContent = selectedOpt ? (selectedOpt.textContent || selectedOpt.value) : "انتخاب کنید...";
 }
@@ -221,6 +210,7 @@ function enhanceAllSelects() {
 // ============================================================
 document.querySelectorAll(".tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
+    closeFloatingMenu();
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
@@ -228,50 +218,117 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
   });
 });
 
-// Visualizer Canvas
+// ============================================================
+// 🎚️ 3D Isometric Equalizer Visualizer
+// ============================================================
 function drawWave() {
   const canvas = el("waveCanvas");
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   const rect = canvas.getBoundingClientRect();
-  if (canvas.width !== Math.floor(rect.width)) {
-    canvas.width = Math.max(300, Math.floor(rect.width));
+  const dpr = window.devicePixelRatio || 1;
+
+  const targetW = Math.max(300, Math.floor(rect.width));
+  const targetH = Math.max(72, Math.floor(rect.height || 72));
+
+  if (canvas.width !== Math.floor(targetW * dpr) || canvas.height !== Math.floor(targetH * dpr)) {
+    canvas.width = Math.floor(targetW * dpr);
+    canvas.height = Math.floor(targetH * dpr);
   }
-  const w = canvas.width;
-  const h = canvas.height;
+
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  const w = targetW;
+  const h = targetH;
   ctx.clearRect(0, 0, w, h);
 
-  const norm = liveMode ? Math.max(0.07, Math.min(1, currentLevel / 100)) : 0.05;
+  // کف 3D
+  const floorY = h - 14;
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.16)";
+  ctx.lineWidth = 1;
+  for (let gx = 0; gx < w; gx += 28) {
+    ctx.beginPath();
+    ctx.moveTo(gx, floorY);
+    ctx.lineTo(gx, h);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(0, floorY);
+  ctx.lineTo(w, floorY);
+  ctx.stroke();
+
+  const norm = liveMode ? Math.max(0.08, Math.min(1, currentLevel / 100)) : 0.06;
   const center = Math.floor(barCount / 2);
-  const gap = 4;
-  const barW = Math.max(3, (w - gap * (barCount + 1)) / barCount);
+  const gap = Math.max(6, Math.floor(w / 110));
+  const barW = Math.max(8, (w - gap * (barCount + 1)) / barCount);
+  const depthX = 6;
+  const depthY = 5;
 
   for (let i = 0; i < barCount; i++) {
     const dist = Math.abs(i - center) / Math.max(1, center);
     const jitter = liveMode && currentLevel > 3 ? 0.78 + Math.random() * 0.38 : 1;
-    const target = Math.max(0.06, Math.min(1, norm * (1 - 0.55 * dist) * jitter));
+    const target = Math.max(0.08, Math.min(1, norm * (1 - 0.52 * dist) * jitter));
     barHeights[i] += (target - barHeights[i]) * 0.35;
 
-    const bh = Math.max(4, (h - 8) * barHeights[i]);
+    const bh = Math.max(6, (floorY - 8) * barHeights[i]);
     const x = gap + i * (barW + gap);
-    const y = (h - bh) / 2;
+    const y = floorY - bh;
 
-    if (!liveMode || barHeights[i] <= 0.08) {
-      ctx.fillStyle = "#1e293b";
-    } else if (liveMode === "tk_to_fa") {
-      ctx.fillStyle = "#38bdf8";
-      ctx.shadowColor = "#38bdf8";
-      ctx.shadowBlur = 8;
-    } else {
-      ctx.fillStyle = "#c084fc";
-      ctx.shadowColor = "#c084fc";
-      ctx.shadowBlur = 8;
+    let frontColor = "#1e293b";
+    let topColor = "#334155";
+    let sideColor = "#0f172a";
+
+    if (liveMode === "tk_to_fa" && barHeights[i] > 0.1) {
+      frontColor = "#0284c7";
+      topColor = "#7dd3fc";
+      sideColor = "#0369a1";
+    } else if (liveMode === "fa_to_tk" && barHeights[i] > 0.1) {
+      frontColor = "#7c3aed";
+      topColor = "#d8b4fe";
+      sideColor = "#5b21b6";
+    }
+
+    // وجه کناری (3D)
+    ctx.fillStyle = sideColor;
+    ctx.beginPath();
+    ctx.moveTo(x + barW, y);
+    ctx.lineTo(x + barW + depthX, y - depthY);
+    ctx.lineTo(x + barW + depthX, y + bh - depthY);
+    ctx.lineTo(x + barW, y + bh);
+    ctx.closePath();
+    ctx.fill();
+
+    // وجه بالایی (3D)
+    ctx.fillStyle = topColor;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + depthX, y - depthY);
+    ctx.lineTo(x + barW + depthX, y - depthY);
+    ctx.lineTo(x + barW, y);
+    ctx.closePath();
+    ctx.fill();
+
+    // وجه جلو
+    ctx.fillStyle = frontColor;
+    if (liveMode && barHeights[i] > 0.1) {
+      ctx.shadowColor = liveMode === "tk_to_fa" ? "#38bdf8" : "#c084fc";
+      ctx.shadowBlur = 10;
     }
     ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(x, y, barW, bh, 3) : ctx.rect(x, y, barW, bh);
+    ctx.roundRect ? ctx.roundRect(x, y, barW, bh, 2) : ctx.rect(x, y, barW, bh);
     ctx.fill();
     ctx.shadowBlur = 0;
+
+    // انعکاس کف
+    const reflH = Math.min(8, bh * 0.35);
+    const grad = ctx.createLinearGradient(0, floorY, 0, floorY + reflH);
+    grad.addColorStop(0, liveMode ? "rgba(56, 189, 248, 0.25)" : "rgba(51, 65, 85, 0.2)");
+    grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, floorY, barW, reflH);
   }
+
+  ctx.restore();
   requestAnimationFrame(drawWave);
 }
 requestAnimationFrame(drawWave);
@@ -281,7 +338,6 @@ function populateSelect(selectEl, items, selectedVal = "", isObj = false) {
   selectEl.innerHTML = "";
 
   const list = Array.isArray(items) && items.length ? items : ["Default (سیستم)"];
-
   list.forEach((item) => {
     const opt = document.createElement("option");
     if (isObj && typeof item === "object") {
@@ -351,6 +407,7 @@ function updateLiveUI(mode, mic) {
   const pill = el("statusBadge");
   const btnTk = el("btnLiveTk");
   const btnFa = el("btnLiveFa");
+  const modeBadge = el("vizModeBadge");
 
   btnTk.classList.remove("btn-red");
   btnFa.classList.remove("btn-red");
@@ -361,20 +418,20 @@ function updateLiveUI(mode, mic) {
     btnTk.classList.add("btn-red");
     btnFa.textContent = "🎤 شروع صحبت فارسی (F5)";
     pill.classList.add("live");
-    el("statusText").textContent = `زنده F4: ${mic}`;
-    el("vizLabel").textContent = `در حال شنیدن ترکمنی روی [${mic}]`;
+    el("statusText").textContent = `زنده F4: ${mic || "میکروفون"}`;
+    if (modeBadge) modeBadge.textContent = `F4 • ترکمنی → فارسی (${mic || "پیش‌فرض"})`;
   } else if (mode === "fa_to_tk") {
     btnFa.textContent = "⏹ توقف صحبت فارسی (F5)";
     btnFa.classList.add("btn-red");
     btnTk.textContent = "🎧 شروع شنیدن (F4)";
     pill.classList.add("live");
-    el("statusText").textContent = `زنده F5: ${mic}`;
-    el("vizLabel").textContent = `در حال گوش دادن فارسی روی [${mic}]`;
+    el("statusText").textContent = `زنده F5: ${mic || "میکروفون"}`;
+    if (modeBadge) modeBadge.textContent = `F5 • فارسی → ترکمنی (${mic || "پیش‌فرض"})`;
   } else {
     btnTk.textContent = "🎧 شروع شنیدن (F4)";
     btnFa.textContent = "🎤 شروع صحبت فارسی (F5)";
-    el("statusText").textContent = "آماده به کار • F4 ترکمنی / F5 فارسی";
-    el("vizLabel").textContent = "نوار صدا: خاموش";
+    el("statusText").textContent = "آماده • F4 ترکمنی / F5 فارسی";
+    if (modeBadge) modeBadge.textContent = "حالت آماده";
     el("vizPercent").textContent = "0%";
     currentLevel = 0;
   }
@@ -434,21 +491,36 @@ async function loadState() {
     el("maxSecVal").textContent = el("cfgMaxSec").value;
     el("cfgPauseDuringTts").checked = Boolean(c.pause_mic_during_tts);
 
-    populateSelect(el("cfgGroqModel"), st.groq_models || ["qwen/qwen3-32b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"], c.groq_model);
-    populateSelect(el("cfgGeminiModel"), st.gemini_models || ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"], c.model);
-    populateSelect(el("cfgEdgeVoice"), st.edge_voices || [
-      { id: "tr-TR-EmelNeural", label: "Emel (زن - گرم و طبیعی)" },
-      { id: "tr-TR-AhmetNeural", label: "Ahmet (مرد - طبیعی و رسا)" },
-    ], c.edge_voice, true);
-    populateSelect(el("cfgGeminiVoice"), st.gemini_voices || ["Zephyr", "Sulafat", "Vindemiatrix", "Aoede", "Kore"], c.tts_voice);
+    populateSelect(
+      el("cfgGroqModel"),
+      st.groq_models || ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
+      c.groq_model
+    );
+    populateSelect(
+      el("cfgGeminiModel"),
+      st.gemini_models || ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"],
+      c.model
+    );
+    populateSelect(
+      el("cfgEdgeVoice"),
+      st.edge_voices || [
+        { id: "tr-TR-EmelNeural", label: "Emel (زن - گرم و طبیعی)" },
+        { id: "tr-TR-AhmetNeural", label: "Ahmet (مرد - طبیعی و رسا)" },
+      ],
+      c.edge_voice,
+      true
+    );
+    populateSelect(
+      el("cfgGeminiVoice"),
+      st.gemini_voices || ["Zephyr", "Sulafat", "Vindemiatrix", "Aoede", "Kore"],
+      c.tts_voice
+    );
     populateSelect(el("cfgMicTk"), st.inputs || ["Default (سیستم)"], c.mic_tk_device);
     populateSelect(el("cfgSpkTk"), st.outputs || ["Default (سیستم)"], c.spk_tk_device);
     populateSelect(el("cfgMicFa"), st.inputs || ["Default (سیستم)"], c.mic_fa_device);
     populateSelect(el("cfgSpkFa"), st.outputs || ["Default (سیستم)"], c.spk_fa_device);
 
-    // رفرش ظاهر همه منوهای سه‌بعدی
     document.querySelectorAll("select").forEach(refreshCustomSelect);
-
     updateLiveUI(st.live_mode, "");
   } catch (e) {
     console.error("loadState failed:", e);
@@ -468,134 +540,4 @@ async function pollEvents() {
           updateLiveUI(ev.payload.mode, ev.payload.mic);
         } else if (ev.kind === "tk_sub") {
           addBubble(el("tkFeed"), "tk", ev.payload);
-        } else if (ev.kind === "fa_tk_line") {
-          addBubble(el("faFeed"), "fa", ev.payload);
-        } else if (ev.kind === "status") {
-          el("statusText").textContent = ev.payload.text || "";
-        } else if (ev.kind === "error") {
-          showToast(`⚠️ ${ev.payload}`, 5500);
-        }
-      }
-    }
-  } catch (_e) { /* ignore */ }
-  setTimeout(pollEvents, 100);
-}
-
-// Event Listeners
-el("btnLiveTk").addEventListener("click", async () => {
-  await saveConfigSilent();
-  await apiCall("toggle_live", "/api/toggle", isPyWebView() ? "tk_to_fa" : { mode: "tk_to_fa" });
-});
-
-el("btnLiveFa").addEventListener("click", async () => {
-  await saveConfigSilent();
-  await apiCall("toggle_live", "/api/toggle", isPyWebView() ? "fa_to_tk" : { mode: "fa_to_tk" });
-});
-
-el("btnClearTk").addEventListener("click", () => {
-  el("tkFeed").innerHTML = '<div class="empty-hint">پاک شد. آماده دریافت مکالمه جدید...</div>';
-});
-el("btnClearFa").addEventListener("click", () => {
-  el("faFeed").innerHTML = '<div class="empty-hint">پاک شد. آماده صحبت شما...</div>';
-});
-
-el("quickForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const txt = el("quickInput").value.trim();
-  if (!txt) return;
-  el("quickInput").value = "";
-  await saveConfigSilent();
-  await apiCall("send_quick_text", "/api/quick_text", isPyWebView() ? txt : { text: txt });
-});
-
-el("cfgSilenceHang").addEventListener("input", (e) => (el("hangVal").textContent = e.target.value));
-el("cfgMaxSec").addEventListener("input", (e) => (el("maxSecVal").textContent = e.target.value));
-el("btnSave").addEventListener("click", saveConfig);
-
-el("btnRefreshDevices").addEventListener("click", async () => {
-  try {
-    const devs = await apiCall("refresh_devices", "/api/devices");
-    populateSelect(el("cfgMicTk"), devs.inputs || ["Default (سیستم)"], el("cfgMicTk").value);
-    populateSelect(el("cfgSpkTk"), devs.outputs || ["Default (سیستم)"], el("cfgSpkTk").value);
-    populateSelect(el("cfgMicFa"), devs.inputs || ["Default (سیستم)"], el("cfgMicFa").value);
-    populateSelect(el("cfgSpkFa"), devs.outputs || ["Default (سیستم)"], el("cfgSpkFa").value);
-    showToast("🔄 لیست دستگاه‌های صدا به‌روزرسانی شد");
-  } catch (e) {
-    showToast(`❌ خطا در تازه‌سازی: ${e}`, 5000);
-  }
-});
-
-el("btnTestConn").addEventListener("click", async () => {
-  await saveConfigSilent();
-  showToast("⏳ در حال بررسی اتصال... لطفاً صبر کنید (تا ۱۵ ثانیه)", 60000);
-  try {
-    const res = await apiCall("test_connection", "/api/test");
-    if (res && res.message) {
-      showToast(res.message, 8000);
-    } else {
-      showToast("⚠️ نتیجه‌ای دریافت نشد", 5000);
-    }
-  } catch (e) {
-    showToast(`❌ خطای غیرمنتظره در تست: ${e}`, 8000);
-  }
-});
-
-el("btnFetchModels").addEventListener("click", async () => {
-  await saveConfigSilent();
-  showToast("⏳ در حال دریافت مدل‌ها...", 30000);
-  try {
-    const res = await apiCall("fetch_gemini_models", "/api/gemini_models");
-    if (res.ok) {
-      populateSelect(el("cfgGeminiModel"), res.models, el("cfgGeminiModel").value);
-      showToast(`✓ ${res.models.length} مدل Gemini دریافت شد`);
-    } else {
-      showToast(`❌ ${res.error}`, 5000);
-    }
-  } catch (e) {
-    showToast(`❌ خطا: ${e}`, 6000);
-  }
-});
-
-// Hotkeys F4 / F5 / Ctrl+Q
-window.addEventListener("keydown", async (e) => {
-  if (e.key === "F4") {
-    e.preventDefault();
-    await saveConfigSilent();
-    await apiCall("toggle_live", "/api/toggle", isPyWebView() ? "tk_to_fa" : { mode: "tk_to_fa" });
-  } else if (e.key === "F5") {
-    e.preventDefault();
-    await saveConfigSilent();
-    await apiCall("toggle_live", "/api/toggle", isPyWebView() ? "fa_to_tk" : { mode: "fa_to_tk" });
-  } else if (e.ctrlKey && (e.key === "q" || e.key === "Q")) {
-    e.preventDefault();
-    if (confirm("برنامه بسته شود؟")) {
-      try { await apiCall("quit", "/api/quit"); } catch (_e) { window.close(); }
-    }
-  }
-});
-
-let _booted = false;
-async function bootApp() {
-  if (_booted) return;
-  _booted = true;
-  enhanceAllSelects();
-  await loadState();
-  pollEvents();
-}
-
-window.addEventListener("pywebviewready", () => {
-  bootApp();
-});
-
-document.addEventListener("DOMContentLoaded", () => {
-  enhanceAllSelects();
-  if (!isPyWebView()) {
-    setTimeout(() => {
-      if (!isPyWebView()) bootApp();
-    }, 250);
-  } else {
-    setTimeout(() => {
-      if (isPyWebView() && !_booted) bootApp();
-    }, 500);
-  }
-});
+       
