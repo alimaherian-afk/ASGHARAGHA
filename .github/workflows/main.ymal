@@ -1,8 +1,0 @@
-      - name: Prepare web assets
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path "web" | Out-Null
-          foreach ($f in @("index.html", "app.js", "styles.css")) {
-            if (Test-Path $f) { Copy-Item $f "web\$f" -Force }
-          }
-          if (-not (Test-Path "web\index.html")) { throw "index.html not found!" }
