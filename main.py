@@ -51,15 +51,25 @@ CONFIG_PATH = Path.home() / ".voicebridge_studio_pro.json"
 DEBUG_LOG_PATH = Path.home() / ".voicebridge_studio_pro_debug.log"
 
 try:
-    socket.setdefaulttimeout(10)
+    socket.setdefaulttimeout(12)
 except Exception:
     pass
 
+# مدل‌های فعال Groq (مدل‌های منسوخ حذف شدند)
 GROQ_MODELS = [
-    "qwen/qwen3-32b",
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
     "llama-3.3-70b-versatile",
     "llama-3.1-8b-instant",
 ]
+
+DEPRECATED_GROQ_MODELS = {
+    "qwen/qwen3-32b",
+    "mixtral-8x7b-32768",
+    "gemma2-9b-it",
+    "llama3-70b-8192",
+    "llama3-8b-8192",
+}
 
 GEMINI_MODELS = [
     "gemini-2.5-flash",
@@ -76,6 +86,12 @@ EDGE_TTS_VOICES = [
     {"id": "az-AZ-BanuNeural", "label": "Banu (زن - آذری/ترک)"},
     {"id": "az-AZ-BabekNeural", "label": "Babek (مرد - آذری/ترک)"},
 ]
+
+BROWSER_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/126.0.0.0 Safari/537.36"
+)
 
 
 def log_debug(msg: str) -> None:
@@ -142,7 +158,7 @@ def load_config() -> dict:
     defaults = {
         "provider_mode": "hybrid_groq_first",
         "groq_api_key": "",
-        "groq_model": "qwen/qwen3-32b",
+        "groq_model": "openai/gpt-oss-120b",
         "groq_whisper_model": "whisper-large-v3-turbo",
         "api_key": "",
         "model": "gemini-2.5-flash",
@@ -169,6 +185,17 @@ def load_config() -> dict:
                 defaults.update(data)
         except Exception as e:
             log_exception("load_config", e)
+
+    # مهاجرت خودکار از مدل‌های منسوخ Groq
+    gm = str(defaults.get("groq_model") or "").strip()
+    if not gm or gm in DEPRECATED_GROQ_MODELS or gm not in GROQ_MODELS:
+        defaults["groq_model"] = GROQ_MODELS[0]
+
+    # مهاجرت Whisper منسوخ
+    wm = str(defaults.get("groq_whisper_model") or "").strip()
+    if not wm or "distil" in wm.lower():
+        defaults["groq_whisper_model"] = "whisper-large-v3-turbo"
+
     return defaults
 
 
@@ -222,19 +249,20 @@ def build_opener(cfg: dict):
 
     if proxy_url:
         if proxy_url.lower().startswith("socks"):
-            raise RuntimeError(
-                "پروکسی SOCKS مستقیم پشتیبانی نمی‌شود؛ پورت HTTP (مثل http://127.0.0.1:10809) بگذار یا حالت TUN را روشن کن."
-            )
+            log_debug("SOCKS proxy_url unsupported in urllib; ignoring proxy_url")
+            return urllib.request.build_opener(urllib.request.ProxyHandler({}))
         if "://" not in proxy_url:
             proxy_url = "http://" + proxy_url
         handlers = {"http": proxy_url, "https": proxy_url}
         return urllib.request.build_opener(urllib.request.ProxyHandler(handlers))
 
     if use_env:
-        env_https = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or ""
-        env_http = os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or ""
+        env_https = (os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or "").strip()
+        env_http = (os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or "").strip()
+        # جلوگیری از کرش urllib در صورت وجود SOCKS در متغیرهای محیطی
         if env_https.lower().startswith("socks") or env_http.lower().startswith("socks"):
-            raise RuntimeError("متغیر محیطی SOCKS فعال است؛ از حالت TUN یا HTTP Proxy استفاده کن.")
+            log_debug("SOCKS env var detected; bypassing env proxy to prevent urllib crash")
+            return urllib.request.build_opener(urllib.request.ProxyHandler({}))
         return urllib.request.build_opener(urllib.request.ProxyHandler())
 
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -249,7 +277,14 @@ def http_request(
     timeout: int = 30,
 ):
     opener = build_opener(cfg)
-    req_headers = headers or {}
+    req_headers = {
+        "User-Agent": BROWSER_USER_AGENT,
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7",
+    }
+    if headers:
+        req_headers.update(headers)
+    # اگر هدر Content-Type ست نشده بود، پیش‌فرض نگذاریم تا multipart خراب نشود
     req = urllib.request.Request(url=url, data=data, headers=req_headers, method=method)
     try:
         with opener.open(req, timeout=timeout) as resp:
@@ -272,6 +307,8 @@ def http_request(
                     detail = str(err)
         except Exception:
             pass
+        if len(detail) > 300:
+            detail = detail[:300] + "..."
         log_debug(f"HTTPError {e.code} on {url}: {detail}")
         raise RuntimeError(f"HTTP {e.code}: {detail or e.reason}") from e
     except urllib.error.URLError as e:
@@ -398,7 +435,10 @@ def groq_translate_text(cfg: dict, text: str, direction: str, history: list[str]
     if not api_key:
         raise RuntimeError("کلید Groq API وارد نشده است.")
 
-    primary_model = (cfg.get("groq_model") or "qwen/qwen3-32b").strip()
+    primary_model = (cfg.get("groq_model") or GROQ_MODELS[0]).strip()
+    if primary_model in DEPRECATED_GROQ_MODELS:
+        primary_model = GROQ_MODELS[0]
+
     fallback_chain = [primary_model] + [m for m in GROQ_MODELS if m != primary_model]
 
     ctx_block = ""
@@ -451,8 +491,11 @@ def groq_translate_text(cfg: dict, text: str, direction: str, history: list[str]
                 return out
         except RuntimeError as e:
             last_err = e
-            if "429" in str(e) or "rate" in str(e).lower():
-                log_debug(f"Groq model {model} hit rate limit, trying next fallback...")
+            msg = str(e)
+            low = msg.lower()
+            # اگر مدل منسوخ/ناموجود بود یا Rate Limit خورد، مدل بعدی را امتحان کن
+            if any(k in low for k in ("429", "rate", "403", "404", "400", "decommission", "model", "access denied")):
+                log_debug(f"Groq model {model} failed ({msg}), trying next fallback...")
                 continue
             raise
     raise last_err or RuntimeError("خطا در ترجمه با Groq.")
@@ -467,7 +510,7 @@ def fetch_gemini_models(cfg: dict) -> list[str]:
     for api_ver in ("v1beta", "v1"):
         url = f"https://generativelanguage.googleapis.com/{api_ver}/models?{q}"
         try:
-            _, data = http_json_request("GET", url, cfg, timeout=10)
+            _, data = http_json_request("GET", url, cfg, timeout=12)
             for m in data.get("models", []):
                 methods = m.get("supportedGenerationMethods") or []
                 if "generateContent" in methods:
@@ -478,7 +521,10 @@ def fetch_gemini_models(cfg: dict) -> list[str]:
             continue
     if not models:
         raise RuntimeError("مدلی با قابلیت generateContent پیدا نشد؛ کلید یا VPN را بررسی کن.")
-    return models
+    # اولویت به مدل‌های پیش‌فرض
+    preferred = [m for m in GEMINI_MODELS if m in models]
+    rest = [m for m in models if m not in preferred]
+    return preferred + rest
 
 
 def gemini_generate(cfg: dict, prompt: str, wav_bytes: bytes | None = None) -> str:
@@ -645,6 +691,11 @@ class VoiceBridgeEngine:
         for k, v in new_cfg.items():
             if k in self.cfg:
                 self.cfg[k] = v
+        # اگر کاربر مدل منسوخ فرستاد، به مدل معتبر تبدیل کن
+        gm = str(self.cfg.get("groq_model") or "").strip()
+        if gm in DEPRECATED_GROQ_MODELS or not gm:
+            self.cfg["groq_model"] = GROQ_MODELS[0]
+
         try:
             self.cfg["silence_hang"] = max(0.5, min(3.0, float(self.cfg.get("silence_hang", 1.35))))
         except Exception:
@@ -1018,7 +1069,11 @@ class VoiceBridgeEngine:
                         cnt = f.result()
                         results.append(f"✅ Groq متصل است ({cnt} مدل آماده)")
                     except Exception as e:
-                        results.append(f"❌ خطای Groq: {e}")
+                        msg = str(e)
+                        if "403" in msg:
+                            results.append("❌ Groq: HTTP 403 (IP/VPN یا کلودفلر مسدود کرده — سرور VPN را عوض کن یا از Gemini استفاده کن)")
+                        else:
+                            results.append(f"❌ خطای Groq: {msg}")
                 else:
                     results.append("❌ Groq: تایم‌اوت شد (اتصال / VPN / پروکسی را بررسی کنید)")
             else:
@@ -1057,7 +1112,6 @@ class JsApi:
     def __init__(self, engine: VoiceBridgeEngine):
         self.engine = engine
 
-    # ✅ همه متدها *args, **kwargs می‌گیرند تا ارسال null از جاوااسکریپت هرگز خطا ندهد
     def get_initial_state(self, *args, **kwargs):
         return self.engine.get_initial_state()
 
@@ -1182,8 +1236,8 @@ def _run_app() -> int:
                 APP_TITLE,
                 url=index_file.as_uri(),
                 js_api=api,
-                width=1280,
-                height=860,
+                width=1300,
+                height=880,
                 min_size=(1024, 720),
                 background_color="#060a16",
             )
