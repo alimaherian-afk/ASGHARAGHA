@@ -1,6 +1,7 @@
 import asyncio
 import base64
 from collections import deque
+import concurrent.futures
 import http.server
 import io
 import json
@@ -49,7 +50,6 @@ APP_TITLE = "VoiceBridge Studio Pro — مترجم هم‌زمان صوتی تر
 CONFIG_PATH = Path.home() / ".voicebridge_studio_pro.json"
 DEBUG_LOG_PATH = Path.home() / ".voicebridge_studio_pro_debug.log"
 
-# جلوگیری از hang شدن DNS / سوکت
 try:
     socket.setdefaulttimeout(10)
 except Exception:
@@ -127,7 +127,6 @@ def _candidate_roots() -> list[Path]:
 
 
 def find_web_dir() -> Path | None:
-    """index.html را در هر مسیر ممکن پیدا می‌کند."""
     for root in _candidate_roots():
         for sub in ("web", "."):
             try:
@@ -247,7 +246,7 @@ def http_request(
     cfg: dict,
     data: bytes | None = None,
     headers: dict | None = None,
-    timeout: int = 35,
+    timeout: int = 30,
 ):
     opener = build_opener(cfg)
     req_headers = headers or {}
@@ -288,7 +287,7 @@ def http_json_request(
     cfg: dict,
     payload: dict | None = None,
     extra_headers: dict | None = None,
-    timeout: int = 35,
+    timeout: int = 30,
 ):
     headers = {"Content-Type": "application/json; charset=utf-8"}
     if extra_headers:
@@ -975,8 +974,6 @@ class VoiceBridgeEngine:
                 self._paused_for_tts = False
 
     def test_connection(self) -> dict:
-        import concurrent.futures
-
         results = []
         groq_key = (self.cfg.get("groq_api_key") or "").strip()
         gem_key = (self.cfg.get("api_key") or "").strip()
@@ -1010,7 +1007,7 @@ class VoiceBridgeEngine:
             if futures:
                 done, _ = concurrent.futures.wait(
                     list(futures.values()),
-                    timeout=15,
+                    timeout=12,
                     return_when=concurrent.futures.ALL_COMPLETED,
                 )
 
@@ -1060,34 +1057,43 @@ class JsApi:
     def __init__(self, engine: VoiceBridgeEngine):
         self.engine = engine
 
-    def get_initial_state(self):
+    # ✅ همه متدها *args, **kwargs می‌گیرند تا ارسال null از جاوااسکریپت هرگز خطا ندهد
+    def get_initial_state(self, *args, **kwargs):
         return self.engine.get_initial_state()
 
-    def poll_events(self):
+    def poll_events(self, *args, **kwargs):
         return self.engine.drain_events()
 
-    def toggle_live(self, mode: str):
-        return self.engine.toggle_live(mode)
+    def toggle_live(self, mode="tk_to_fa", *args, **kwargs):
+        if isinstance(mode, dict):
+            mode = mode.get("mode", "tk_to_fa")
+        return self.engine.toggle_live(str(mode))
 
-    def update_config(self, cfg: dict):
+    def update_config(self, cfg=None, *args, **kwargs):
+        if not isinstance(cfg, dict):
+            cfg = {}
         return self.engine.update_config(cfg)
 
-    def send_quick_text(self, text: str):
-        return self.engine.send_quick_text(text)
+    def send_quick_text(self, text="", *args, **kwargs):
+        if isinstance(text, dict):
+            text = text.get("text", "")
+        return self.engine.send_quick_text(str(text or ""))
 
-    def replay_turkmen(self, text: str):
-        return self.engine.replay_turkmen(text)
+    def replay_turkmen(self, text="", *args, **kwargs):
+        if isinstance(text, dict):
+            text = text.get("text", "")
+        return self.engine.replay_turkmen(str(text or ""))
 
-    def test_connection(self):
+    def test_connection(self, *args, **kwargs):
         return self.engine.test_connection()
 
-    def fetch_gemini_models(self):
+    def fetch_gemini_models(self, *args, **kwargs):
         return self.engine.fetch_gemini_models_list()
 
-    def refresh_devices(self):
+    def refresh_devices(self, *args, **kwargs):
         return self.engine.refresh_devices()
 
-    def quit(self):
+    def quit(self, *args, **kwargs):
         threading.Thread(target=lambda: (time.sleep(0.2), os._exit(0)), daemon=True).start()
         return {"ok": True}
 
@@ -1154,8 +1160,6 @@ def start_fallback_server(engine: VoiceBridgeEngine, web_dir: Path) -> int:
 def _run_app() -> int:
     log_debug("=" * 60)
     log_debug(f"App starting • Python {sys.version.split()[0]} • frozen={getattr(sys, 'frozen', False)}")
-    log_debug(f"MEIPASS={getattr(sys, '_MEIPASS', None)}")
-    log_debug(f"Executable={sys.executable}")
 
     engine = VoiceBridgeEngine()
     web_dir = find_web_dir()
@@ -1163,7 +1167,6 @@ def _run_app() -> int:
     if web_dir is None:
         msg = (
             "فایل‌های رابط کاربری (index.html) پیدا نشد.\n\n"
-            "لطفاً نصب‌کننده را دوباره اجرا کنید یا از سازنده بخواهید فایل‌های web را در بسته قرار دهد.\n\n"
             f"لاگ: {DEBUG_LOG_PATH}"
         )
         log_debug("web_dir NOT FOUND — aborting")
@@ -1171,9 +1174,7 @@ def _run_app() -> int:
         return 1
 
     index_file = web_dir / "index.html"
-    log_debug(f"web_dir found: {web_dir}")
 
-    # تلاش برای pywebview
     if webview is not None:
         try:
             api = JsApi(engine)
@@ -1187,19 +1188,14 @@ def _run_app() -> int:
                 background_color="#060a16",
             )
             window.events.closed += lambda: engine.stop_live()
-            log_debug("pywebview: starting...")
             webview.start(debug=False)
-            log_debug("pywebview: exited normally")
             return 0
         except Exception as e:
             log_exception("pywebview_start", e)
 
-    # Fallback: مرورگر سیستمی
-    log_debug("falling back to browser HTTP server")
     try:
         port = start_fallback_server(engine, web_dir)
         url = f"http://127.0.0.1:{port}/index.html"
-        log_debug(f"server on {url}")
         webbrowser.open(url)
         while True:
             time.sleep(1)
