@@ -2,9 +2,17 @@ const isPyWebView = () => Boolean(window.pywebview && window.pywebview.api);
 
 async function apiCall(method, httpPath, body = null) {
   if (isPyWebView()) {
-    return await window.pywebview.api[method](body);
+    try {
+      if (body === null || body === undefined) {
+        return await window.pywebview.api[method]();
+      }
+      return await window.pywebview.api[method](body);
+    } catch (err) {
+      console.error("PyWebView API error:", method, err);
+      throw err;
+    }
   }
-  const opts = body !== null
+  const opts = body !== null && body !== undefined
     ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
     : { method: "GET" };
   const res = await fetch(httpPath, opts);
@@ -21,13 +29,196 @@ let barHeights = new Array(barCount).fill(0.06);
 
 function showToast(msg, ms = 4000) {
   const t = el("toast");
+  if (!t) return;
   t.textContent = msg;
   t.classList.remove("hidden");
   clearTimeout(window._toastTimer);
   window._toastTimer = setTimeout(() => t.classList.add("hidden"), ms);
 }
 
+// ============================================================
+// 🎨 سیستم منوی کشویی سه‌بعدی سفارشی (Floating 3D Dropdown)
+// ============================================================
+let activeSelect = null;
+let activeTrigger = null;
+let floatingMenu = null;
+
+function ensureFloatingMenu() {
+  if (floatingMenu) return floatingMenu;
+  floatingMenu = document.createElement("div");
+  floatingMenu.className = "cselect-floating-menu";
+  document.body.appendChild(floatingMenu);
+
+  window.addEventListener("resize", () => closeFloatingMenu());
+  document.addEventListener("scroll", (e) => {
+    if (floatingMenu && floatingMenu.classList.contains("open")) {
+      closeFloatingMenu();
+    }
+  }, true);
+
+  document.addEventListener("mousedown", (e) => {
+    if (!floatingMenu || !floatingMenu.classList.contains("open")) return;
+    if (floatingMenu.contains(e.target)) return;
+    if (activeTrigger && activeTrigger.contains(e.target)) return;
+    closeFloatingMenu();
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && floatingMenu && floatingMenu.classList.contains("open")) {
+      closeFloatingMenu();
+    }
+  });
+
+  return floatingMenu;
+}
+
+function closeFloatingMenu() {
+  if (floatingMenu) {
+    floatingMenu.classList.remove("open");
+  }
+  if (activeTrigger) {
+    activeTrigger.classList.remove("open");
+  }
+  activeSelect = null;
+  activeTrigger = null;
+}
+
+function openFloatingMenu(selectEl, triggerEl) {
+  const menu = ensureFloatingMenu();
+
+  if (activeSelect === selectEl && menu.classList.contains("open")) {
+    closeFloatingMenu();
+    return;
+  }
+
+  activeSelect = selectEl;
+  activeTrigger = triggerEl;
+
+  menu.innerHTML = "";
+  const options = [...selectEl.options];
+
+  if (!options.length) {
+    const emptyDiv = document.createElement("div");
+    emptyDiv.className = "cselect-option disabled";
+    emptyDiv.textContent = "گزینه‌ای موجود نیست";
+    menu.appendChild(emptyDiv);
+  } else {
+    options.forEach((opt, idx) => {
+      const item = document.createElement("div");
+      item.className = "cselect-option";
+      if (opt.value === selectEl.value) item.classList.add("selected");
+
+      const txt = document.createElement("span");
+      txt.textContent = opt.textContent || opt.value || "—";
+      item.appendChild(txt);
+
+      if (opt.value === selectEl.value) {
+        const chk = document.createElement("span");
+        chk.className = "cselect-check";
+        chk.textContent = "✓";
+        item.appendChild(chk);
+      }
+
+      item.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        selectEl.value = opt.value;
+        selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+        refreshCustomSelect(selectEl);
+        closeFloatingMenu();
+      });
+
+      menu.appendChild(item);
+    });
+  }
+
+  // محاسبه موقعیت دقیق شناور
+  const rect = triggerEl.getBoundingClientRect();
+  const menuWidth = Math.max(rect.width, 220);
+  menu.style.width = `${menuWidth}px`;
+
+  // رندر اولیه برای گرفتن ارتفاع
+  menu.style.visibility = "hidden";
+  menu.style.display = "flex";
+  menu.classList.add("open");
+  const menuHeight = Math.min(menu.scrollHeight + 8, 290);
+
+  let top = rect.bottom + 6;
+  if (top + menuHeight > window.innerHeight - 10) {
+    top = Math.max(10, rect.top - menuHeight - 6);
+    menu.classList.add("open-up");
+  } else {
+    menu.classList.remove("open-up");
+  }
+
+  let left = rect.left;
+  if (left + menuWidth > window.innerWidth - 10) {
+    left = window.innerWidth - menuWidth - 10;
+  }
+  if (left < 10) left = 10;
+
+  menu.style.top = `${top}px`;
+  menu.style.left = `${left}px`;
+  menu.style.visibility = "visible";
+
+  triggerEl.classList.add("open");
+}
+
+function refreshCustomSelect(selectEl) {
+  const wrapper = selectEl._cselectWrapper;
+  if (!wrapper) return;
+  const trigger = wrapper.querySelector(".cselect-trigger");
+  const label = wrapper.querySelector(".cselect-label");
+  if (!trigger || !label) return;
+
+  const selectedOpt = selectEl.options[selectEl.selectedIndex];
+  label.textContent = selectedOpt ? (selectedOpt.textContent || selectedOpt.value) : "انتخاب کنید...";
+}
+
+function enhanceSelect(selectEl) {
+  if (selectEl._cselectEnhanced) return;
+  selectEl._cselectEnhanced = true;
+
+  selectEl.classList.add("native-select-hidden");
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "cselect-wrapper";
+  selectEl.parentNode.insertBefore(wrapper, selectEl);
+  wrapper.appendChild(selectEl);
+
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "cselect-trigger";
+
+  const label = document.createElement("span");
+  label.className = "cselect-label";
+  label.textContent = "انتخاب کنید...";
+
+  const arrow = document.createElement("span");
+  arrow.className = "cselect-arrow";
+  arrow.innerHTML = "▾";
+
+  trigger.appendChild(label);
+  trigger.appendChild(arrow);
+  wrapper.appendChild(trigger);
+
+  selectEl._cselectWrapper = wrapper;
+
+  trigger.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openFloatingMenu(selectEl, trigger);
+  });
+
+  refreshCustomSelect(selectEl);
+}
+
+function enhanceAllSelects() {
+  document.querySelectorAll("select").forEach((s) => enhanceSelect(s));
+}
+
+// ============================================================
 // Tabs
+// ============================================================
 document.querySelectorAll(".tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
@@ -40,6 +231,7 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
 // Visualizer Canvas
 function drawWave() {
   const canvas = el("waveCanvas");
+  if (!canvas) return;
   const ctx = canvas.getContext("2d");
   const rect = canvas.getBoundingClientRect();
   if (canvas.width !== Math.floor(rect.width)) {
@@ -85,10 +277,14 @@ function drawWave() {
 requestAnimationFrame(drawWave);
 
 function populateSelect(selectEl, items, selectedVal = "", isObj = false) {
+  if (!selectEl) return;
   selectEl.innerHTML = "";
-  items.forEach((item) => {
+
+  const list = Array.isArray(items) && items.length ? items : ["Default (سیستم)"];
+
+  list.forEach((item) => {
     const opt = document.createElement("option");
-    if (isObj) {
+    if (isObj && typeof item === "object") {
       opt.value = item.id;
       opt.textContent = item.label;
     } else {
@@ -97,6 +293,7 @@ function populateSelect(selectEl, items, selectedVal = "", isObj = false) {
     }
     selectEl.appendChild(opt);
   });
+
   if (selectedVal) {
     if (![...selectEl.options].some((o) => o.value === selectedVal)) {
       const opt = document.createElement("option");
@@ -106,6 +303,8 @@ function populateSelect(selectEl, items, selectedVal = "", isObj = false) {
     }
     selectEl.value = selectedVal;
   }
+
+  refreshCustomSelect(selectEl);
 }
 
 function addBubble(feedEl, type, { source, translated, engine }) {
@@ -217,32 +416,44 @@ async function saveConfigSilent() {
 }
 
 async function loadState() {
-  const st = await apiCall("get_initial_state", "/api/state");
-  const c = st.cfg || {};
-  el("cfgProviderMode").value = c.provider_mode || "hybrid_groq_first";
-  el("cfgGroqKey").value = c.groq_api_key || "";
-  el("cfgGeminiKey").value = c.api_key || "";
-  el("cfgTtsMode").value = c.tts_mode || "edge_first";
-  el("cfgTtsRate").value = c.tts_rate || "+0%";
-  el("cfgProxy").value = c.proxy_url || "";
-  el("cfgUseEnvProxy").checked = Boolean(c.use_env_proxy ?? true);
+  try {
+    const st = await apiCall("get_initial_state", "/api/state");
+    const c = st.cfg || {};
 
-  el("cfgSilenceHang").value = c.silence_hang || 1.35;
-  el("hangVal").textContent = el("cfgSilenceHang").value;
-  el("cfgMaxSec").value = c.max_utterance_sec || 18;
-  el("maxSecVal").textContent = el("cfgMaxSec").value;
-  el("cfgPauseDuringTts").checked = Boolean(c.pause_mic_during_tts);
+    el("cfgProviderMode").value = c.provider_mode || "hybrid_groq_first";
+    el("cfgGroqKey").value = c.groq_api_key || "";
+    el("cfgGeminiKey").value = c.api_key || "";
+    el("cfgTtsMode").value = c.tts_mode || "edge_first";
+    el("cfgTtsRate").value = c.tts_rate || "+0%";
+    el("cfgProxy").value = c.proxy_url || "";
+    el("cfgUseEnvProxy").checked = Boolean(c.use_env_proxy ?? true);
 
-  populateSelect(el("cfgGroqModel"), st.groq_models || [], c.groq_model);
-  populateSelect(el("cfgGeminiModel"), st.gemini_models || [], c.model);
-  populateSelect(el("cfgEdgeVoice"), st.edge_voices || [], c.edge_voice, true);
-  populateSelect(el("cfgGeminiVoice"), st.gemini_voices || [], c.tts_voice);
-  populateSelect(el("cfgMicTk"), st.inputs || [], c.mic_tk_device);
-  populateSelect(el("cfgSpkTk"), st.outputs || [], c.spk_tk_device);
-  populateSelect(el("cfgMicFa"), st.inputs || [], c.mic_fa_device);
-  populateSelect(el("cfgSpkFa"), st.outputs || [], c.spk_fa_device);
+    el("cfgSilenceHang").value = c.silence_hang || 1.35;
+    el("hangVal").textContent = el("cfgSilenceHang").value;
+    el("cfgMaxSec").value = c.max_utterance_sec || 18;
+    el("maxSecVal").textContent = el("cfgMaxSec").value;
+    el("cfgPauseDuringTts").checked = Boolean(c.pause_mic_during_tts);
 
-  updateLiveUI(st.live_mode, "");
+    populateSelect(el("cfgGroqModel"), st.groq_models || ["qwen/qwen3-32b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"], c.groq_model);
+    populateSelect(el("cfgGeminiModel"), st.gemini_models || ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"], c.model);
+    populateSelect(el("cfgEdgeVoice"), st.edge_voices || [
+      { id: "tr-TR-EmelNeural", label: "Emel (زن - گرم و طبیعی)" },
+      { id: "tr-TR-AhmetNeural", label: "Ahmet (مرد - طبیعی و رسا)" },
+    ], c.edge_voice, true);
+    populateSelect(el("cfgGeminiVoice"), st.gemini_voices || ["Zephyr", "Sulafat", "Vindemiatrix", "Aoede", "Kore"], c.tts_voice);
+    populateSelect(el("cfgMicTk"), st.inputs || ["Default (سیستم)"], c.mic_tk_device);
+    populateSelect(el("cfgSpkTk"), st.outputs || ["Default (سیستم)"], c.spk_tk_device);
+    populateSelect(el("cfgMicFa"), st.inputs || ["Default (سیستم)"], c.mic_fa_device);
+    populateSelect(el("cfgSpkFa"), st.outputs || ["Default (سیستم)"], c.spk_fa_device);
+
+    // رفرش ظاهر همه منوهای سه‌بعدی
+    document.querySelectorAll("select").forEach(refreshCustomSelect);
+
+    updateLiveUI(st.live_mode, "");
+  } catch (e) {
+    console.error("loadState failed:", e);
+    showToast(`⚠️ خطا در بارگذاری تنظیمات: ${e}`, 5000);
+  }
 }
 
 async function pollEvents() {
@@ -267,7 +478,7 @@ async function pollEvents() {
       }
     }
   } catch (_e) { /* ignore */ }
-  setTimeout(pollEvents, 80);
+  setTimeout(pollEvents, 100);
 }
 
 // Event Listeners
@@ -304,20 +515,19 @@ el("btnSave").addEventListener("click", saveConfig);
 el("btnRefreshDevices").addEventListener("click", async () => {
   try {
     const devs = await apiCall("refresh_devices", "/api/devices");
-    populateSelect(el("cfgMicTk"), devs.inputs || [], el("cfgMicTk").value);
-    populateSelect(el("cfgSpkTk"), devs.outputs || [], el("cfgSpkTk").value);
-    populateSelect(el("cfgMicFa"), devs.inputs || [], el("cfgMicFa").value);
-    populateSelect(el("cfgSpkFa"), devs.outputs || [], el("cfgSpkFa").value);
+    populateSelect(el("cfgMicTk"), devs.inputs || ["Default (سیستم)"], el("cfgMicTk").value);
+    populateSelect(el("cfgSpkTk"), devs.outputs || ["Default (سیستم)"], el("cfgSpkTk").value);
+    populateSelect(el("cfgMicFa"), devs.inputs || ["Default (سیستم)"], el("cfgMicFa").value);
+    populateSelect(el("cfgSpkFa"), devs.outputs || ["Default (سیستم)"], el("cfgSpkFa").value);
     showToast("🔄 لیست دستگاه‌های صدا به‌روزرسانی شد");
   } catch (e) {
     showToast(`❌ خطا در تازه‌سازی: ${e}`, 5000);
   }
 });
 
-// ✅ FIX تست اتصال — توست طولانی‌تر + مدیریت خطا
 el("btnTestConn").addEventListener("click", async () => {
   await saveConfigSilent();
-  showToast("⏳ در حال بررسی اتصال... لطفاً صبر کنید (تا ۲۰ ثانیه)", 60000);
+  showToast("⏳ در حال بررسی اتصال... لطفاً صبر کنید (تا ۱۵ ثانیه)", 60000);
   try {
     const res = await apiCall("test_connection", "/api/test");
     if (res && res.message) {
@@ -364,18 +574,28 @@ window.addEventListener("keydown", async (e) => {
   }
 });
 
-window.addEventListener("pywebviewready", async () => {
+let _booted = false;
+async function bootApp() {
+  if (_booted) return;
+  _booted = true;
+  enhanceAllSelects();
   await loadState();
   pollEvents();
+}
+
+window.addEventListener("pywebviewready", () => {
+  bootApp();
 });
 
-document.addEventListener("DOMContentLoaded", async () => {
+document.addEventListener("DOMContentLoaded", () => {
+  enhanceAllSelects();
   if (!isPyWebView()) {
-    setTimeout(async () => {
-      if (!isPyWebView()) {
-        await loadState();
-        pollEvents();
-      }
+    setTimeout(() => {
+      if (!isPyWebView()) bootApp();
     }, 250);
+  } else {
+    setTimeout(() => {
+      if (isPyWebView() && !_booted) bootApp();
+    }, 500);
   }
 });
