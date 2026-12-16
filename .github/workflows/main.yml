@@ -22,7 +22,7 @@ jobs:
           if (Test-Path requirements.txt) {
             pip install -r requirements.txt
           }
-          pip install sounddevice soundfile numpy pyttsx3 edge-tts pyinstaller pillow
+          pip install sounddevice soundfile numpy pyttsx3 edge-tts pywebview pyinstaller pillow
 
       - name: Build EXE
         shell: pwsh
@@ -31,7 +31,13 @@ jobs:
           if (Test-Path "icon.ico") {
             $iconArg = @("--icon=icon.ico")
           }
-          pyinstaller --noconfirm --onefile --windowed --name VoiceBridge --collect-all sounddevice --collect-all soundfile --collect-all edge_tts @iconArg main.py
+          pyinstaller --noconfirm --onefile --windowed --name VoiceBridge `
+            --add-data "web;web" `
+            --collect-all sounddevice `
+            --collect-all soundfile `
+            --collect-all edge_tts `
+            --collect-all webview `
+            @iconArg main.py
 
       - name: Install Inno Setup
         run: |
@@ -43,7 +49,7 @@ jobs:
           $iss = @'
           [Setup]
           AppName=VoiceBridge
-          AppVersion=2.0
+          AppVersion=3.0
           DefaultDirName={autopf}\VoiceBridge
           DefaultGroupName=VoiceBridge
           OutputDir=installer_out
