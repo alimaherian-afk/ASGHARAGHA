@@ -509,4 +509,615 @@ class VoiceBridgeApp:
         card_tk = tk.Frame(self.tab_room, bg="#0b1224", padx=14, pady=10, highlightbackground="#1e3a5f", highlightthickness=1)
         card_tk.pack(fill="both", expand=True, pady=(0, 10))
 
-        bar1 = tk.Frame(card_
+        bar1 = tk.Frame(card_tk, bg="#0b1224")
+        bar1.pack(fill="x", pady=(0, 8))
+
+        tk.Label(
+            bar1,
+            text="۱. شنیدن ترکمنی (میکروفون لپ‌تاپ) ⟵ زیرنویس فوری فارسی",
+            fg="#38bdf8",
+            bg="#0b1224",
+            font=self.f_sec,
+        ).pack(side="right")
+
+        self.btn_live_tk = tk.Button(
+            bar1,
+            text="🎧 شروع شنیدن ترکمنی (F4)",
+            bg="#0284c7",
+            fg="white",
+            activebackground="#0369a1",
+            activeforeground="white",
+            font=self.f_btn,
+            relief="flat",
+            cursor="hand2",
+            padx=16,
+            pady=6,
+            command=lambda: self.toggle_live_mode("tk_to_fa"),
+        )
+        self.btn_live_tk.pack(side="left")
+
+        tk.Button(
+            bar1,
+            text="پاک کردن",
+            bg="#1e293b",
+            fg="#cbd5e1",
+            font=self.f_small,
+            relief="flat",
+            cursor="hand2",
+            padx=10,
+            pady=6,
+            command=lambda: self.txt_transcript.delete("1.0", "end"),
+        ).pack(side="left", padx=(8, 0))
+
+        self.txt_transcript = tk.Text(
+            card_tk,
+            height=7,
+            bg="#060b18",
+            fg="#f1f5f9",
+            insertbackground="white",
+            font=self.f_body,
+            relief="flat",
+            padx=10,
+            pady=8,
+            wrap="word",
+        )
+        self.txt_transcript.pack(fill="both", expand=True)
+        self.txt_transcript.insert("1.0", "زیرنویس فارسی صحبت‌های طرف مقابل اینجا ظاهر می‌شود...\n")
+
+        card_fa = tk.Frame(self.tab_room, bg="#0b1224", padx=14, pady=10, highlightbackground="#4c1d95", highlightthickness=1)
+        card_fa.pack(fill="both", expand=True)
+
+        bar2 = tk.Frame(card_fa, bg="#0b1224")
+        bar2.pack(fill="x", pady=(0, 8))
+
+        tk.Label(
+            bar2,
+            text="۲. صحبت فارسی شما (میکروفون هندزفری) ⟵ ترجمه و پخش ترکمنی برای طرف مقابل",
+            fg="#c084fc",
+            bg="#0b1224",
+            font=self.f_sec,
+        ).pack(side="right")
+
+        self.btn_live_fa = tk.Button(
+            bar2,
+            text="🎤 شروع صحبت فارسی ← پخش ترکمنی (F5)",
+            bg="#7c3aed",
+            fg="white",
+            activebackground="#6d28d9",
+            activeforeground="white",
+            font=self.f_btn,
+            relief="flat",
+            cursor="hand2",
+            padx=16,
+            pady=6,
+            command=lambda: self.toggle_live_mode("fa_to_tk"),
+        )
+        self.btn_live_fa.pack(side="left")
+
+        tk.Button(
+            bar2,
+            text="پاک کردن",
+            bg="#1e293b",
+            fg="#cbd5e1",
+            font=self.f_small,
+            relief="flat",
+            cursor="hand2",
+            padx=10,
+            pady=6,
+            command=lambda: self.txt_fa_tk_log.delete("1.0", "end"),
+        ).pack(side="left", padx=(8, 0))
+
+        self.txt_fa_tk_log = tk.Text(
+            card_fa,
+            height=6,
+            bg="#060b18",
+            fg="#4ade80",
+            insertbackground="white",
+            font=self.f_body,
+            relief="flat",
+            padx=10,
+            pady=8,
+            wrap="word",
+        )
+        self.txt_fa_tk_log.pack(fill="both", expand=True, pady=(0, 8))
+        self.txt_fa_tk_log.insert("1.0", "کافیست F5 را بزنید و با هندزفری فارسی صحبت کنید؛ ترجمه ترکمنی روی خروجی انتخاب‌شده پخش می‌شود...\n")
+
+        quick_bar = tk.Frame(card_fa, bg="#0b1224")
+        quick_bar.pack(fill="x")
+
+        self.ent_quick_fa = tk.Entry(
+            quick_bar,
+            bg="#060b18",
+            fg="#f8fafc",
+            insertbackground="white",
+            font=self.f_body,
+            relief="flat",
+        )
+        self.ent_quick_fa.pack(side="right", fill="x", expand=True, ipady=6, padx=(8, 0))
+        self.ent_quick_fa.insert(0, "سلام، حال شما چطور است؟")
+        self.ent_quick_fa.bind("<Return>", lambda _e: self.send_quick_text_fa())
+
+        tk.Button(
+            quick_bar,
+            text="ارسال متنی و پخش 🔊",
+            bg="#16a34a",
+            fg="white",
+            font=self.f_small,
+            relief="flat",
+            cursor="hand2",
+            padx=12,
+            pady=6,
+            command=self.send_quick_text_fa,
+        ).pack(side="left")
+
+    def _build_settings_tab(self):
+        inputs, outputs = list_audio_devices()
+        card = tk.Frame(self.tab_settings, bg="#0b1224", padx=18, pady=14, highlightbackground="#1e293b", highlightthickness=1)
+        card.pack(fill="both", expand=True)
+
+        grid = tk.Frame(card, bg="#0b1224")
+        grid.pack(fill="x")
+
+        def add_label(r, text):
+            tk.Label(grid, text=text, fg="#e2e8f0", bg="#0b1224", font=self.f_btn).grid(
+                row=r, column=1, sticky="e", padx=(14, 0), pady=5
+            )
+
+        add_label(0, "کلید Gemini API:")
+        self.ent_api_key = tk.Entry(grid, width=56, show="*", bg="#060b18", fg="white", insertbackground="white", relief="flat")
+        self.ent_api_key.grid(row=0, column=0, sticky="w", pady=5, ipady=4)
+
+        add_label(1, "مدل ترجمه:")
+        m_row = tk.Frame(grid, bg="#0b1224")
+        m_row.grid(row=1, column=0, sticky="w", pady=5)
+        self.cmb_model = ttk.Combobox(m_row, values=DEFAULT_MODELS, width=34)
+        self.cmb_model.pack(side="left")
+        tk.Button(
+            m_row,
+            text="دریافت لیست مدل‌ها",
+            bg="#2563eb",
+            fg="white",
+            font=self.f_small,
+            relief="flat",
+            padx=10,
+            pady=3,
+            command=self.refresh_models_async,
+        ).pack(side="left", padx=(8, 0))
+
+        add_label(2, "گوینده صوتی ترکمنی:")
+        self.cmb_voice = ttk.Combobox(grid, values=GEMINI_TTS_VOICES, width=34)
+        self.cmb_voice.grid(row=2, column=0, sticky="w", pady=5)
+
+        add_label(3, "پروکسی HTTP (اختیاری):")
+        self.ent_proxy = tk.Entry(grid, width=56, bg="#060b18", fg="white", insertbackground="white", relief="flat")
+        self.ent_proxy.grid(row=3, column=0, sticky="w", pady=5, ipady=4)
+
+        self.var_env_proxy = tk.BooleanVar(value=True)
+        tk.Checkbutton(
+            grid,
+            text="استفاده از پروکسی سیستم / متغیرهای محیطی (HTTPS_PROXY)",
+            variable=self.var_env_proxy,
+            bg="#0b1224",
+            fg="#cbd5e1",
+            selectcolor="#060b18",
+            activebackground="#0b1224",
+        ).grid(row=4, column=0, sticky="w", pady=2)
+
+        add_label(5, "F4 — میکروفون ترکمنی (لپ‌تاپ):")
+        self.cmb_mic_tk = ttk.Combobox(grid, values=inputs, width=54)
+        self.cmb_mic_tk.grid(row=5, column=0, sticky="w", pady=5)
+
+        add_label(6, "F4 — خروجی مانیتورینگ (اختیاری):")
+        self.cmb_spk_tk = ttk.Combobox(grid, values=outputs, width=54)
+        self.cmb_spk_tk.grid(row=6, column=0, sticky="w", pady=5)
+
+        add_label(7, "F5 — میکروفون فارسی (هندزفری):")
+        self.cmb_mic_fa = ttk.Combobox(grid, values=inputs, width=54)
+        self.cmb_mic_fa.grid(row=7, column=0, sticky="w", pady=5)
+
+        add_label(8, "F5 — خروجی پخش ترکمنی (به طرف مقابل):")
+        self.cmb_spk_fa = ttk.Combobox(grid, values=outputs, width=54)
+        self.cmb_spk_fa.grid(row=8, column=0, sticky="w", pady=5)
+
+        add_label(9, "مکث تشخیص پایان جمله (ثانیه):")
+        self.cmb_hang = ttk.Combobox(grid, values=["0.35", "0.45", "0.60", "0.80"], width=15)
+        self.cmb_hang.grid(row=9, column=0, sticky="w", pady=5)
+
+        btns = tk.Frame(card, bg="#0b1224")
+        btns.pack(fill="x", pady=(14, 0))
+
+        tk.Button(
+            btns,
+            text="💾 ذخیره تنظیمات",
+            bg="#16a34a",
+            fg="white",
+            font=self.f_btn,
+            relief="flat",
+            padx=18,
+            pady=8,
+            command=self.save_settings_ui,
+        ).pack(side="right")
+
+        tk.Button(
+            btns,
+            text="🔄 تازه‌سازی دستگاه‌های صدا",
+            bg="#334155",
+            fg="white",
+            font=self.f_small,
+            relief="flat",
+            padx=12,
+            pady=8,
+            command=self.refresh_audio_devices,
+        ).pack(side="right", padx=(0, 8))
+
+        tk.Button(
+            btns,
+            text="🩺 تست اتصال سریع",
+            bg="#7c3aed",
+            fg="white",
+            font=self.f_small,
+            relief="flat",
+            padx=12,
+            pady=8,
+            command=self.run_connection_test,
+        ).pack(side="left")
+
+    def _build_help_tab(self):
+        card = tk.Frame(self.tab_help, bg="#0b1224", padx=18, pady=16, highlightbackground="#1e293b", highlightthickness=1)
+        card.pack(fill="both", expand=True)
+        msg = (
+            "• در تب تنظیمات، F4 را روی میکروفون لپ‌تاپ و F5 را روی میکروفون هندزفری بگذار.\n"
+            "• برای خروجی F5، همان خروجی‌ای را انتخاب کن که صدای ترجمه باید به طرف مقابل برود.\n"
+            "• حین پخش صدای ترجمه، میکروفون موقتاً بسته می‌شود و بلافاصله بعد از پخش دوباره باز می‌گردد.\n"
+            "• اگر دستگاهی هم‌زمان در حالت انحصاری ویندوز قفل باشد، برنامه روی Default سقوط می‌کند تا قطع نشود."
+        )
+        tk.Label(card, text=msg, justify="right", fg="#e2e8f0", bg="#0b1224", font=self.f_body).pack(anchor="e")
+
+    def _load_cfg_to_ui(self):
+        self.ent_api_key.delete(0, "end")
+        self.ent_api_key.insert(0, self.cfg.get("api_key", ""))
+
+        model = self.cfg.get("model", "gemini-4-hydrogen")
+        vals = list(self.cmb_model["values"])
+        if model and model not in vals:
+            vals.insert(0, model)
+            self.cmb_model["values"] = vals
+        self.cmb_model.set(model)
+
+        self.cmb_voice.set(self.cfg.get("tts_voice", "Zephyr"))
+        self.ent_proxy.delete(0, "end")
+        self.ent_proxy.insert(0, self.cfg.get("proxy_url", ""))
+        self.var_env_proxy.set(bool(self.cfg.get("use_env_proxy", True)))
+        self.cmb_hang.set(str(self.cfg.get("silence_hang", 0.45)))
+
+        def _set_combo(cmb, key):
+            val = self.cfg.get(key, "")
+            if val:
+                cmb.set(val)
+            elif cmb["values"]:
+                cmb.set(cmb["values"][0])
+
+        _set_combo(self.cmb_mic_tk, "mic_tk_device")
+        _set_combo(self.cmb_spk_tk, "spk_tk_device")
+        _set_combo(self.cmb_mic_fa, "mic_fa_device")
+        _set_combo(self.cmb_spk_fa, "spk_fa_device")
+
+    def refresh_audio_devices(self):
+        inputs, outputs = list_audio_devices()
+        for cmb in (self.cmb_mic_tk, self.cmb_mic_fa):
+            cmb["values"] = inputs
+        for cmb in (self.cmb_spk_tk, self.cmb_spk_fa):
+            cmb["values"] = outputs
+
+    def save_settings_ui(self):
+        self.cfg["api_key"] = self.ent_api_key.get().strip()
+        self.cfg["model"] = self.cmb_model.get().strip() or "gemini-4-hydrogen"
+        self.cfg["tts_voice"] = self.cmb_voice.get().strip() or "Zephyr"
+        self.cfg["proxy_url"] = self.ent_proxy.get().strip()
+        self.cfg["use_env_proxy"] = bool(self.var_env_proxy.get())
+        self.cfg["mic_tk_device"] = self.cmb_mic_tk.get().strip()
+        self.cfg["spk_tk_device"] = self.cmb_spk_tk.get().strip()
+        self.cfg["mic_fa_device"] = self.cmb_mic_fa.get().strip()
+        self.cfg["spk_fa_device"] = self.cmb_spk_fa.get().strip()
+        try:
+            self.cfg["silence_hang"] = max(0.25, min(2.0, float(self.cmb_hang.get())))
+        except Exception:
+            self.cfg["silence_hang"] = 0.45
+        save_config(self.cfg)
+        self._set_status("✓ تنظیمات ذخیره شد")
+
+    def _set_status(self, text: str):
+        self.status_badge.config(text=text)
+
+    def refresh_models_async(self):
+        self.save_settings_ui()
+        self._set_status("در حال دریافت لیست مدل‌ها...")
+
+        def _worker():
+            try:
+                models = fetch_gemini_models(self.cfg)
+                self.ui_queue.put(("models_ok", models))
+            except Exception as e:
+                self.ui_queue.put(("status", f"خطا: {e}"))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def run_connection_test(self):
+        self.save_settings_ui()
+        self._set_status("در حال تست اتصال...")
+
+        def _worker():
+            try:
+                models = fetch_gemini_models(self.cfg)
+                self.ui_queue.put(("popup", f"✅ اتصال برقرار است! {len(models)} مدل فعال یافت شد."))
+                self.ui_queue.put(("status", "✅ اتصال موفق"))
+            except Exception as e:
+                self.ui_queue.put(("popup", f"❌ اتصال ناموفق:\n{e}\n\nلاگ: {DEBUG_LOG_PATH}"))
+                self.ui_queue.put(("status", "❌ خطای اتصال"))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _open_input_stream(self, mode: str):
+        sr = int(self.cfg.get("sample_rate", 16000))
+        mic_label = self.cfg.get("mic_tk_device", "") if mode == "tk_to_fa" else self.cfg.get("mic_fa_device", "")
+        dev_idx = parse_device_index(mic_label)
+        rms_thresh = float(self.cfg.get("silence_threshold", 0.012))
+        hang_sec = float(self.cfg.get("silence_hang", 0.45))
+
+        def _cb(indata, frames, time_info, status):
+            if self.live_mode != mode or self._paused_for_tts:
+                return
+            rms = float(np.sqrt(np.mean(np.square(indata))))
+            pct = min(100, int(rms * 420))
+            self.ui_queue.put(("level", pct))
+
+            now = time.time()
+            if rms >= rms_thresh:
+                if not self._is_speaking:
+                    self._is_speaking = True
+                    self._speech_started_at = now
+                self._silence_started_at = None
+                self._utterance_frames.append(indata.copy())
+            elif self._is_speaking:
+                self._utterance_frames.append(indata.copy())
+                if self._silence_started_at is None:
+                    self._silence_started_at = now
+                elif now - self._silence_started_at >= hang_sec:
+                    speech_len = now - (self._speech_started_at or now)
+                    chunk = self._utterance_frames
+                    self._utterance_frames = []
+                    self._is_speaking = False
+                    self._silence_started_at = None
+                    if speech_len >= 0.30 and chunk:
+                        self.ui_queue.put(("segment", (mode, chunk)))
+
+        try:
+            stream = sd.InputStream(
+                samplerate=sr,
+                channels=1,
+                dtype="float32",
+                device=dev_idx,
+                blocksize=800,
+                callback=_cb,
+            )
+            stream.start()
+            return stream, mic_label
+        except Exception as e:
+            log_exception(f"_open_input_stream(mode={mode}, dev={dev_idx})", e)
+            stream = sd.InputStream(
+                samplerate=sr,
+                channels=1,
+                dtype="float32",
+                device=None,
+                blocksize=800,
+                callback=_cb,
+            )
+            stream.start()
+            return stream, "Default (fallback)"
+
+    def _close_input_stream(self):
+        try:
+            if self.rec_stream:
+                self.rec_stream.stop()
+                self.rec_stream.close()
+        except Exception:
+            pass
+        self.rec_stream = None
+
+    def toggle_live_mode(self, mode: str):
+        if self.live_mode == mode:
+            self.stop_live_mode()
+        else:
+            if self.live_mode is not None:
+                self.stop_live_mode()
+            self.start_live_mode(mode)
+
+    def start_live_mode(self, mode: str):
+        self.save_settings_ui()
+        self.live_mode = mode
+        self._utterance_frames = []
+        self._is_speaking = False
+        self._silence_started_at = None
+        self._speech_started_at = None
+        self._paused_for_tts = False
+
+        try:
+            self.rec_stream, active_mic = self._open_input_stream(mode)
+        except Exception as e:
+            log_exception("start_live_mode", e)
+            self.stop_live_mode()
+            messagebox.showerror("خطای میکروفون", f"میکروفون باز نشد:\n{e}")
+            return
+
+        if mode == "tk_to_fa":
+            self.btn_live_tk.config(text="⏹ توقف شنیدن ترکمنی (F4)", bg="#dc2626")
+            self.sound_bar.set_state(True, "#38bdf8")
+            self.viz_title.config(text=f"نوار صدا: ترکمنی روی [{active_mic}]", fg="#38bdf8")
+            self._set_status(f"🔴 زنده F4: {active_mic}")
+        else:
+            self.btn_live_fa.config(text="⏹ توقف صحبت فارسی (F5)", bg="#dc2626")
+            self.sound_bar.set_state(True, "#c084fc")
+            self.viz_title.config(text=f"نوار صدا: فارسی روی [{active_mic}]", fg="#c084fc")
+            self._set_status(f"🔴 زنده F5: {active_mic}")
+
+    def stop_live_mode(self):
+        self.live_mode = None
+        self._utterance_frames = []
+        self._is_speaking = False
+        self._paused_for_tts = False
+        self._close_input_stream()
+
+        self.btn_live_tk.config(text="🎧 شروع شنیدن ترکمنی (F4)", bg="#0284c7")
+        self.btn_live_fa.config(text="🎤 شروع صحبت فارسی ← پخش ترکمنی (F5)", bg="#7c3aed")
+        self.sound_bar.set_state(False)
+        self.viz_title.config(text="نوار صدا (Sound Bar): خاموش", fg="#94a3b8")
+        self.level_lbl.config(text="0%")
+        self._set_status("● آماده به کار  |  F4: میکروفون لپ‌تاپ   •   F5: میکروفون هندزفری")
+
+    def _process_audio_segment(self, mode: str, frames: list):
+        audio = np.concatenate(frames, axis=0).reshape(-1)
+        sr = int(self.cfg.get("sample_rate", 16000))
+        wav_bytes = numpy_to_wav_bytes(audio, sr)
+
+        def _worker():
+            try:
+                if mode == "tk_to_fa":
+                    prompt = (
+                        "Listen to this Turkmen speech and translate it directly into natural, fluent Persian. "
+                        "Output ONLY the Persian translation without any extra words."
+                    )
+                    fa_text = gemini_generate(self.cfg, prompt, wav_bytes=wav_bytes)
+                    self.ui_queue.put(("tk_sub", f"• {fa_text}"))
+                else:
+                    prompt = (
+                        "Listen to this Persian speech and translate it directly into natural, everyday Turkmen "
+                        "(using standard Latin Turkmen orthography: ä, ö, ü, ý, ž, ş, ç, ň). "
+                        "Output ONLY the Turkmen translation without any explanation."
+                    )
+                    tk_text = gemini_generate(self.cfg, prompt, wav_bytes=wav_bytes)
+                    self.ui_queue.put(("fa_tk_line", f"🔊 {tk_text}"))
+                    self._speak_turkmen_blocking(tk_text, mode="fa_to_tk")
+            except Exception as e:
+                log_exception("_process_audio_segment", e)
+                if mode == "tk_to_fa":
+                    self.ui_queue.put(("tk_sub", f"[خطا]: {e}"))
+                else:
+                    self.ui_queue.put(("fa_tk_line", f"[خطا]: {e}"))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def send_quick_text_fa(self):
+        text = self.ent_quick_fa.get().strip()
+        if not text:
+            return
+        self.save_settings_ui()
+        self.ent_quick_fa.delete(0, "end")
+
+        def _worker():
+            try:
+                prompt = (
+                    "Translate this Persian sentence into natural everyday Turkmen "
+                    "(Latin Turkmen script: ä, ö, ü, ý, ž, ş, ç, ň). Output ONLY the Turkmen text:\n"
+                    f"{text}"
+                )
+                tk_text = gemini_generate(self.cfg, prompt)
+                self.ui_queue.put(("fa_tk_line", f"شما: {text}\n🔊 ترکمنی: {tk_text}"))
+                self._speak_turkmen_blocking(tk_text, mode="fa_to_tk")
+            except Exception as e:
+                self.ui_queue.put(("fa_tk_line", f"[خطا]: {e}"))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _speak_turkmen_blocking(self, turkmen_text: str, mode: str = "fa_to_tk"):
+        spk_label = (
+            self.cfg.get("spk_fa_device", "")
+            if mode == "fa_to_tk"
+            else self.cfg.get("spk_tk_device", "")
+        )
+        prev_mode = self.live_mode
+        self._paused_for_tts = True
+        self._close_input_stream()
+        try:
+            try:
+                samples, sr = gemini_tts_pcm(self.cfg, turkmen_text)
+                self.player.play_samples(samples, sr, spk_label)
+                return
+            except Exception as e:
+                log_exception("gemini_tts_pcm_fallback", e)
+
+            if edge_tts is not None and sf is not None:
+                try:
+                    tmp_mp3 = os.path.join(tempfile.gettempdir(), "vb_tk_out.mp3")
+
+                    async def _synth():
+                        comm = edge_tts.Communicate(turkmen_text, EDGE_TTS_TURKMEN_FALLBACK_VOICE, rate="-5%")
+                        await comm.save(tmp_mp3)
+
+                    asyncio.run(_synth())
+                    data, sr = sf.read(tmp_mp3, dtype="float32")
+                    self.player.play_samples(data, sr, spk_label)
+                    return
+                except Exception as e:
+                    log_exception("edge_tts_fallback", e)
+
+            if pyttsx3 is not None:
+                engine = pyttsx3.init()
+                engine.setProperty("rate", 160)
+                engine.say(turkmen_text)
+                engine.runAndWait()
+                engine.stop()
+        finally:
+            time.sleep(0.2)
+            self._paused_for_tts = False
+            if prev_mode is not None and self.live_mode == prev_mode:
+                self.ui_queue.put(("reopen_stream", prev_mode))
+
+    def _drain_queue(self):
+        while True:
+            try:
+                kind, payload = self.ui_queue.get_nowait()
+            except queue.Empty:
+                break
+
+            if kind == "level":
+                self.level_lbl.config(text=f"{payload}%")
+                self.sound_bar.push_level(payload)
+            elif kind == "tk_sub":
+                self.txt_transcript.insert("end", payload + "\n")
+                self.txt_transcript.see("end")
+            elif kind == "fa_tk_line":
+                self.txt_fa_tk_log.insert("end", payload + "\n")
+                self.txt_fa_tk_log.see("end")
+            elif kind == "segment":
+                mode, frames = payload
+                self._process_audio_segment(mode, frames)
+            elif kind == "reopen_stream":
+                mode = payload
+                if self.live_mode == mode and self.rec_stream is None:
+                    try:
+                        self.rec_stream, _ = self._open_input_stream(mode)
+                    except Exception as e:
+                        log_exception("reopen_stream", e)
+            elif kind == "models_ok":
+                self.cmb_model["values"] = payload
+                if payload and self.cmb_model.get() not in payload:
+                    self.cmb_model.set(payload[0])
+                self.cfg["model"] = self.cmb_model.get()
+                save_config(self.cfg)
+                self._set_status(f"✓ {len(payload)} مدل دریافت شد")
+            elif kind == "status":
+                self._set_status(payload)
+            elif kind == "popup":
+                messagebox.showinfo("نتیجه", payload)
+
+        self.root.after(80, self._drain_queue)
+
+
+def main():
+    root = tk.Tk()
+    VoiceBridgeApp(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
