@@ -1,0 +1,6 @@
+sounddevice
+soundfile
+numpy
+edge-tts
+pywebview
+pyttsx3
