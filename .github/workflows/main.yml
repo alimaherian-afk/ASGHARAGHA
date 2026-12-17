@@ -35,7 +35,7 @@ jobs:
           if (Test-Path requirements.txt) {
             pip install -r requirements.txt
           }
-          pip install sounddevice soundfile numpy pyttsx3 edge-tts pywebview pyinstaller pillow SpeechRecognition
+          pip install sounddevice soundfile numpy pyttsx3 edge-tts pywebview pyinstaller pillow SpeechRecognition pythonnet clr_loader
 
       - name: Build EXE
         shell: pwsh
@@ -51,7 +51,10 @@ jobs:
             --collect-all edge_tts `
             --collect-all webview `
             --collect-all speech_recognition `
+            --collect-all pythonnet `
+            --collect-all clr_loader `
             --hidden-import speech_recognition `
+            --hidden-import clr `
             --hidden-import webview.platforms.edgechromium `
             --hidden-import webview.platforms.winforms `
             @iconArg main.py
