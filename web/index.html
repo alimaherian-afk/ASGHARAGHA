@@ -1,230 +1,162 @@
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoiceBridge Studio Pro</title>
-  <link rel="stylesheet" href="styles.css" />
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>VoiceBridge Studio Pro</title>
+<link rel="stylesheet" href="styles.css"/>
 </head>
 <body>
-  <div class="bg-orb orb-1"></div>
-  <div class="bg-orb orb-2"></div>
-  <div class="bg-grid"></div>
-
-  <div class="app-shell">
-    <header class="glass-card header">
-      <div class="brand">
-        <div class="logo-3d">
-          <div class="logo-core"></div>
-        </div>
-        <div>
-          <h1>VoiceBridge <span class="pro-tag">STUDIO 3D PRO</span></h1>
-          <p class="subtitle">مترجم هم‌زمان صوتی ترکمنی ↔ فارسی • موتور هوشمند و نوار صدای سه‌بعدی</p>
-        </div>
+<div class="bg-orb orb-1"></div>
+<div class="bg-orb orb-2"></div>
+<div class="bg-grid"></div>
+<div class="app-shell">
+  <header class="glass-card header">
+    <div class="brand">
+      <div class="logo-3d"><div class="logo-core"></div></div>
+      <div>
+        <h1>VoiceBridge <span class="pro-tag">STUDIO 3D PRO</span></h1>
+        <p class="subtitle">مترجم هم‌زمان صوتی ترکمنی ↔ فارسی • نوار صدای سه‌بعدی</p>
       </div>
-
-      <div class="header-actions">
-        <div id="statusBadge" class="status-pill">
-          <span class="pulse-dot"></span>
-          <span id="statusText">آماده • F4 ترکمنی / F5 فارسی</span>
-        </div>
-        <nav class="tabs">
-          <button type="button" class="tab-btn active" data-tab="room">🎙️ اتاق مکالمه</button>
-          <button type="button" class="tab-btn" data-tab="settings">⚙️ تنظیمات</button>
-          <button type="button" class="tab-btn" data-tab="help">📘 راهنما</button>
-        </nav>
-      </div>
-    </header>
-
-    <div class="dedication-banner">
-      ✨ سلام فرشته جان، این اپلیکیشن با عشق تقدیم به تو؛ امیدوارم همیشه بدرخشی و موفق باشی ✨
     </div>
+    <div class="header-actions">
+      <div id="statusBadge" class="status-pill">
+        <span class="pulse-dot"></span>
+        <span id="statusText">آماده به کار • F4 ترکمنی / F5 فارسی</span>
+      </div>
+      <nav class="tabs">
+        <button type="button" class="tab-btn active" data-tab="room">🎙️ اتاق مکالمه</button>
+        <button type="button" class="tab-btn" data-tab="settings">⚙️ تنظیمات</button>
+        <button type="button" class="tab-btn" data-tab="help">📘 راهنما</button>
+      </nav>
+    </div>
+  </header>
 
-    <section class="glass-card visualizer-bar">
-      <div class="viz-meta">
-        <div class="viz-left">
-          <span class="viz-3d-chip">🎚️ نوار صدای 3D</span>
-          <span id="vizModeBadge" class="viz-mode-badge">حالت آماده</span>
+  <div class="dedication-banner">✨ سلام فرشته جان، این اپلیکیشن با عشق تقدیم به تو؛ امیدوارم همیشه بدرخشی و موفق باشی ✨</div>
+
+  <section class="glass-card visualizer-bar">
+    <div class="viz-meta">
+      <div class="viz-left">
+        <span class="viz-3d-chip">🎚️ نوار صدای 3D</span>
+        <span id="vizModeBadge" class="viz-mode-badge">—</span>
+      </div>
+      <span id="vizPercent" class="viz-percent">0%</span>
+    </div>
+    <div class="viz-3d-stage">
+      <canvas id="waveCanvas"></canvas>
+      <div class="viz-floor"></div>
+    </div>
+  </section>
+
+  <main id="tab-room" class="tab-panel active">
+    <div class="room-grid">
+      <section class="glass-card stream-card card-tk">
+        <div class="card-header">
+          <div class="card-title"><span class="badge badge-cyan">۱</span><h2>شنیدن ترکمنی ⟵ زیرنویس فوری فارسی</h2></div>
+          <div class="card-controls">
+            <button id="btnLiveTk" type="button" class="btn btn-cyan">🎧 شروع شنیدن (F4)</button>
+            <button id="btnClearTk" type="button" class="btn btn-ghost">پاک کردن</button>
+          </div>
         </div>
-        <span id="vizPercent" class="viz-percent">0%</span>
-      </div>
-      <div class="viz-3d-stage">
-        <canvas id="waveCanvas"></canvas>
-        <div class="viz-floor"></div>
-      </div>
-    </section>
-
-    <main id="tab-room" class="tab-panel active">
-      <div class="room-grid">
-        <section class="glass-card stream-card card-tk">
-          <div class="card-header">
-            <div class="card-title">
-              <span class="badge badge-cyan">۱</span>
-              <h2>شنیدن ترکمنی ⟵ زیرنویس فوری فارسی</h2>
-            </div>
-            <div class="card-controls">
-              <button id="btnLiveTk" type="button" class="btn btn-cyan">🎧 شروع شنیدن (F4)</button>
-              <button id="btnClearTk" type="button" class="btn btn-ghost">پاک کردن</button>
-            </div>
+        <div id="tkFeed" class="chat-feed"><div class="empty-hint">دکمه F4 را بزنید؛ زیرنویس روان و لحظه‌ای صحبت‌های طرف مقابل اینجا ظاهر می‌شود...</div></div>
+      </section>
+      <section class="glass-card stream-card card-fa">
+        <div class="card-header">
+          <div class="card-title"><span class="badge badge-purple">۲</span><h2>صحبت فارسی شما ⟵ ترجمه و پخش ترکمنی</h2></div>
+          <div class="card-controls">
+            <button id="btnLiveFa" type="button" class="btn btn-purple">🎤 شروع صحبت فارسی (F5)</button>
+            <button id="btnClearFa" type="button" class="btn btn-ghost">پاک کردن</button>
           </div>
-          <div id="tkFeed" class="chat-feed">
-            <div class="empty-hint">دکمه F4 را بزنید؛ زیرنویس روان و لحظه‌ای صحبت‌های طرف مقابل اینجا ظاهر می‌شود...</div>
-          </div>
-        </section>
+        </div>
+        <div id="faFeed" class="chat-feed"><div class="empty-hint">دکمه F5 را بزنید و راحت فارسی صحبت کنید؛ وسط جمله قطع نمی‌شود و با صدای طبیعی ترکمنی پخش می‌گردد...</div></div>
+        <form id="quickForm" class="quick-bar">
+          <input id="quickInput" type="text" placeholder="پیام فارسی فوری بنویسید و Enter بزنید تا ترکمنی پخش شود..."/>
+          <button type="submit" class="btn btn-green">ارسال و پخش 🔊</button>
+        </form>
+      </section>
+    </div>
+  </main>
 
-        <section class="glass-card stream-card card-fa">
-          <div class="card-header">
-            <div class="card-title">
-              <span class="badge badge-purple">۲</span>
-              <h2>صحبت فارسی شما ⟵ ترجمه و پخش ترکمنی</h2>
-            </div>
-            <div class="card-controls">
-              <button id="btnLiveFa" type="button" class="btn btn-purple">🎤 شروع صحبت فارسی (F5)</button>
-              <button id="btnClearFa" type="button" class="btn btn-ghost">پاک کردن</button>
-            </div>
-          </div>
-          <div id="faFeed" class="chat-feed">
-            <div class="empty-hint">دکمه F5 را بزنید و راحت فارسی صحبت کنید؛ وسط جمله قطع نمی‌شود و با صدای طبیعی ترکمنی پخش می‌گردد...</div>
-          </div>
-          <form id="quickForm" class="quick-bar">
-            <input id="quickInput" type="text" placeholder="پیام فارسی فوری بنویسید و Enter بزنید تا ترکمنی پخش شود..." />
-            <button type="submit" class="btn btn-green">ارسال و پخش 🔊</button>
-          </form>
-        </section>
-      </div>
-    </main>
-
-    <main id="tab-settings" class="tab-panel">
-      <div class="glass-card settings-card">
-        <div class="settings-grid">
-          <div class="setting-group">
-            <h3>🧠 موتور هوش مصنوعی و ترجمه</h3>
-            <label>
-              <span>حالت انتخاب موتور</span>
-              <select id="cfgProviderMode">
-                <option value="hybrid_groq_first">خودکار (اول Groq + پشتیبان Gemini)</option>
-                <option value="groq_only">فقط Groq</option>
-                <option value="gemini_only">فقط Gemini</option>
-              </select>
-            </label>
-            <label>
-              <span>کلید Groq API (رایگان از console.groq.com)</span>
-              <input id="cfgGroqKey" type="password" placeholder="gsk_..." />
-            </label>
-            <label>
-              <span>مدل ترجمه Groq (مدل‌های فعال)</span>
-              <select id="cfgGroqModel"></select>
-            </label>
-            <label>
-              <span>کلید Gemini API (اختیاری / پشتیبان)</span>
-              <input id="cfgGeminiKey" type="password" placeholder="AIza..." />
-            </label>
-            <div class="inline-row">
-              <label class="grow">
-                <span>مدل Gemini</span>
-                <select id="cfgGeminiModel"></select>
-              </label>
-              <button id="btnFetchModels" type="button" class="btn btn-blue">دریافت مدل‌ها</button>
-            </div>
-          </div>
-
-          <div class="setting-group">
-            <h3>🔊 گوینده طبیعی و تنظیمات شبکه</h3>
-            <label>
-              <span>موتور گوینده (TTS)</span>
-              <select id="cfgTtsMode">
-                <option value="edge_first">Edge TTS عصبی (رایگان + بهینه‌سازی ترکمنی)</option>
-                <option value="gemini_first">اول Gemini TTS + سوییچ خودکار روی Edge TTS</option>
-              </select>
-            </label>
-            <label>
-              <span>گوینده رایگان Edge TTS</span>
-              <select id="cfgEdgeVoice"></select>
-            </label>
-            <label>
-              <span>گوینده Gemini TTS (در صورت استفاده)</span>
-              <select id="cfgGeminiVoice"></select>
-            </label>
-            <label>
-              <span>سرعت گفتار</span>
-              <select id="cfgTtsRate">
-                <option value="-10%">کمی آرام‌تر (-10%)</option>
-                <option value="+0%">عادی و طبیعی (0%)</option>
-                <option value="+10%">کمی تندتر (+10%)</option>
-              </select>
-            </label>
-            <label>
-              <span>پروکسی HTTP (اختیاری - مثلاً http://127.0.0.1:10809)</span>
-              <input id="cfgProxy" type="text" placeholder="خالی = مستقیم یا پروکسی سیستم" />
-            </label>
-            <label class="checkbox-row">
-              <input id="cfgUseEnvProxy" type="checkbox" />
-              <span>استفاده از پروکسی سیستم / متغیرهای محیطی</span>
-            </label>
-          </div>
-
-          <div class="setting-group full-span">
-            <h3>🎧 دستگاه‌های صدا و تشخیص هوشمند پایان جمله (Smart VAD)</h3>
-            <div class="audio-grid">
-              <label>
-                <span>F4 — میکروفون شنیدن ترکمنی (لپ‌تاپ)</span>
-                <select id="cfgMicTk"></select>
-              </label>
-              <label>
-                <span>F4 — خروجی مانیتورینگ (اختیاری)</span>
-                <select id="cfgSpkTk"></select>
-              </label>
-              <label>
-                <span>F5 — میکروفون صحبت فارسی (هندزفری)</span>
-                <select id="cfgMicFa"></select>
-              </label>
-              <label>
-                <span>F5 — خروجی پخش ترکمنی (به طرف مقابل)</span>
-                <select id="cfgSpkFa"></select>
-              </label>
-            </div>
-
-            <div class="vad-grid">
-              <label>
-                <span>زمان مکث برای تشخیص پایان جمله: <strong id="hangVal">1.35</strong> ثانیه</span>
-                <input id="cfgSilenceHang" type="range" min="0.6" max="2.5" step="0.05" value="1.35" />
-              </label>
-              <label>
-                <span>حداکثر طول هر قطعه پیوسته: <strong id="maxSecVal">18</strong> ثانیه</span>
-                <input id="cfgMaxSec" type="range" min="8" max="30" step="1" value="18" />
-              </label>
-              <label class="checkbox-row">
-                <input id="cfgPauseDuringTts" type="checkbox" />
-                <span>مکث موقت میکروفون حین پخش (در صورت استفاده از اسپیکر روشن کنید)</span>
-              </label>
-            </div>
+  <main id="tab-settings" class="tab-panel">
+    <div class="glass-card settings-card">
+      <div class="settings-grid">
+        <div class="setting-group">
+          <h3>🧠 موتور هوش مصنوعی و ترجمه</h3>
+          <label><span>حالت انتخاب موتور</span>
+            <select id="cfgProviderMode">
+              <option value="hybrid_groq_first">خودکار (اول Groq + پشتیبان Gemini)</option>
+              <option value="groq_only">فقط Groq</option>
+              <option value="gemini_only">فقط Gemini</option>
+            </select>
+          </label>
+          <label><span>کلید Groq API (رایگان از console.groq.com)</span><input id="cfgGroqKey" type="password" placeholder="gsk_..."/></label>
+          <label><span>مدل ترجمه Groq (مدل‌های فعال)</span><select id="cfgGroqModel"></select></label>
+          <label><span>کلید Gemini API (اختیاری / پشتیبان)</span><input id="cfgGeminiKey" type="password" placeholder="AIza..."/></label>
+          <div class="inline-row">
+            <label class="grow"><span>مدل Gemini</span><select id="cfgGeminiModel"></select></label>
+            <button id="btnFetchModels" type="button" class="btn btn-blue">دریافت مدل‌ها</button>
           </div>
         </div>
 
-        <div class="settings-footer">
-          <div class="left-btns">
-            <button id="btnSave" type="button" class="btn btn-green">💾 ذخیره تنظیمات</button>
-            <button id="btnRefreshDevices" type="button" class="btn btn-ghost">🔄 تازه‌سازی صداها</button>
+        <div class="setting-group">
+          <h3>🔊 گوینده طبیعی و تنظیمات شبکه</h3>
+          <label><span>موتور گوینده (TTS)</span>
+            <select id="cfgTtsMode">
+              <option value="edge_first">Edge TTS عصبی (رایگان + بهینه‌سازی ترکمنی)</option>
+              <option value="gemini_first">اول Gemini TTS + سوییچ خودکار روی Edge TTS</option>
+            </select>
+          </label>
+          <label><span>گوینده رایگان Edge TTS</span><select id="cfgEdgeVoice"></select></label>
+          <label><span>گوینده Gemini TTS (در صورت استفاده)</span><select id="cfgGeminiVoice"></select></label>
+          <label><span>سرعت گفتار</span>
+            <select id="cfgTtsRate">
+              <option value="-10%">کمی آرام‌تر (-10%)</option>
+              <option value="+0%">عادی و طبیعی (0%)</option>
+              <option value="+10%">کمی تندتر (+10%)</option>
+            </select>
+          </label>
+          <label><span>پروکسی HTTP (اختیاری - مثلاً http://127.0.0.1:10809)</span><input id="cfgProxy" type="text" placeholder="خالی = مستقیم یا پروکسی سیستم"/></label>
+          <label class="checkbox-row"><input id="cfgUseEnvProxy" type="checkbox"/><span>استفاده از پروکسی سیستم / متغیرهای محیطی</span></label>
+        </div>
+
+        <div class="setting-group full-span">
+          <h3>🎧 دستگاه‌های صدا و تشخیص هوشمند پایان جمله (Smart VAD)</h3>
+          <div class="audio-grid">
+            <label><span>F4 — میکروفون شنیدن ترکمنی (لپ‌تاپ)</span><select id="cfgMicTk"></select></label>
+            <label><span>F4 — خروجی مانیتورینگ (اختیاری)</span><select id="cfgSpkTk"></select></label>
+            <label><span>F5 — میکروفون صحبت فارسی (هندزفری)</span><select id="cfgMicFa"></select></label>
+            <label><span>F5 — خروجی پخش ترکمنی (به طرف مقابل)</span><select id="cfgSpkFa"></select></label>
           </div>
-          <button id="btnTestConn" type="button" class="btn btn-purple">🩺 تست اتصال Groq و Gemini</button>
+          <div class="vad-grid">
+            <label><span>زمان مکث برای تشخیص پایان جمله: <strong id="hangVal">1.35</strong> ثانیه</span><input id="cfgSilenceHang" type="range" min="0.6" max="2.5" step="0.05" value="1.35"/></label>
+            <label><span>حداکثر طول هر قطعه پیوسته: <strong id="maxSecVal">18</strong> ثانیه</span><input id="cfgMaxSec" type="range" min="8" max="30" step="1" value="18"/></label>
+            <label class="checkbox-row"><input id="cfgPauseDuringTts" type="checkbox"/><span>مکث موقت میکروفون حین پخش (در صورت استفاده از اسپیکر روشن کنید)</span></label>
+          </div>
         </div>
       </div>
-    </main>
-
-    <main id="tab-help" class="tab-panel">
-      <div class="glass-card help-card">
-        <h3>📘 راهنمای سریع مکالمه طولانی و روان</h3>
-        <ul>
-          <li><strong>چطور ۳ تا ۴ ساعت مکالمه کنیم؟</strong> از سایت <code>console.groq.com</code> یک کلید رایگان بگیرید و در تب تنظیمات وارد کنید. مدل‌های جدید مثل <code>openai/gpt-oss-120b</code> و <code>llama-3.3-70b-versatile</code> جایگزین مدل‌های منسوخ شده‌اند.</li>
-          <li><strong>اگر Groq خطای 403 داد چه کنیم؟</strong> سرور VPN خود را عوض کنید یا حالت موتور را روی «خودکار» یا «فقط Gemini» بگذارید تا برنامه بدون توقف از Gemini استفاده کند.</li>
-          <li><strong>چرا حرف‌تان وسط جمله قطع نمی‌شود؟</strong> زمان مکث پایان جمله روی <code>1.35 ثانیه</code> تنظیم شده و بافر پیش‌ضبط اول کلمه را حفظ می‌کند.</li>
-          <li><strong>کلیدهای میانبر:</strong> <code>F4</code> شنیدن ترکمنی و <code>F5</code> صحبت فارسی؛ <code>Ctrl+Q</code> خروج از برنامه.</li>
-        </ul>
+      <div class="settings-footer">
+        <div class="left-btns">
+          <button id="btnSave" type="button" class="btn btn-green">💾 ذخیره تنظیمات</button>
+          <button id="btnRefreshDevices" type="button" class="btn btn-ghost">🔄 تازه‌سازی صداها</button>
+        </div>
+        <button id="btnTestConn" type="button" class="btn btn-purple">🩺 تست اتصال Groq و Gemini</button>
       </div>
-    </main>
-  </div>
+    </div>
+  </main>
 
-  <div id="toast" class="toast hidden"></div>
-  <script src="app.js"></script>
+  <main id="tab-help" class="tab-panel">
+    <div class="glass-card help-card">
+      <h3>📘 راهنمای سریع مکالمه طولانی و روان</h3>
+      <ul>
+        <li><strong>چطور ۳ تا ۴ ساعت مکالمه کنیم؟</strong> از <code>console.groq.com</code> کلید رایگان بگیرید و در تنظیمات وارد کنید. مدل‌های جدید مثل <code>openai/gpt-oss-120b</code> جایگزین مدل‌های منسوخ شده‌اند.</li>
+        <li><strong>اگر Groq خطای 403 داد چه کنیم؟</strong> سرور VPN را عوض کنید یا حالت موتور را روی «خودکار» یا «فقط Gemini» بگذارید.</li>
+        <li><strong>چرا وسط جمله قطع نمی‌شود؟</strong> زمان مکث پایان جمله روی <code>1.35 ثانیه</code> تنظیم شده و بافر پیش‌ضبط اول کلمه حفظ می‌شود.</li>
+        <li><strong>کلیدهای میانبر:</strong> <code>F4</code> شنیدن ترکمنی، <code>F5</code> صحبت فارسی، <code>Ctrl+Q</code> خروج.</li>
+      </ul>
+    </div>
+  </main>
+</div>
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
 </body>
 </html>
