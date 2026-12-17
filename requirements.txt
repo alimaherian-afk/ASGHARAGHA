@@ -4,5 +4,6 @@ numpy
 edge-tts
 pywebview
 pyttsx3
-freetrans-py
-vosk
+SpeechRecognition
+pythonnet
+clr_loader
