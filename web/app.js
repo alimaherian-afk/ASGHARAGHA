@@ -52,10 +52,7 @@ function ensureFloatingMenu() {
   return floatingMenu;
 }
 function closeFloatingMenu() {
-  if (floatingMenu) {
-    floatingMenu.classList.remove("open");
-    floatingMenu.style.visibility = "";
-  }
+  if (floatingMenu) { floatingMenu.classList.remove("open"); floatingMenu.style.visibility = ""; }
   if (activeTrigger) activeTrigger.classList.remove("open");
   activeSelect = null; activeTrigger = null;
 }
@@ -218,7 +215,7 @@ function addBubble(feedEl, type, { source, translated, engine }) {
   const t = document.createElement("div"); t.className = "bubble-text"; t.textContent = translated; div.appendChild(t);
   const meta = document.createElement("div"); meta.className = "bubble-meta";
   const timeStr = new Date().toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const info = document.createElement("span"); info.textContent = `${engine || "AI"} • ${timeStr}`; meta.appendChild(info);
+  const info = document.createElement("span"); info.textContent = `${engine || "FreeAI"} • ${timeStr}`; meta.appendChild(info);
   if (type === "fa") {
     const replay = document.createElement("button"); replay.type = "button"; replay.className = "replay-btn";
     replay.textContent = "🔊 پخش مجدد";
@@ -256,17 +253,10 @@ function updateLiveUI(mode, mic) {
 }
 function readConfigFromForm() {
   return {
-    provider_mode: el("cfgProviderMode") ? el("cfgProviderMode").value : "hybrid_groq_first",
-    groq_api_key: el("cfgGroqKey") ? el("cfgGroqKey").value.trim() : "",
-    groq_model: el("cfgGroqModel") ? el("cfgGroqModel").value : "",
-    api_key: el("cfgGeminiKey") ? el("cfgGeminiKey").value.trim() : "",
-    model: el("cfgGeminiModel") ? el("cfgGeminiModel").value : "",
-    tts_mode: el("cfgTtsMode") ? el("cfgTtsMode").value : "edge_first",
-    edge_voice: el("cfgEdgeVoice") ? el("cfgEdgeVoice").value : "",
-    tts_voice: el("cfgGeminiVoice") ? el("cfgGeminiVoice").value : "",
     tts_rate: el("cfgTtsRate") ? el("cfgTtsRate").value : "+0%",
     proxy_url: el("cfgProxy") ? el("cfgProxy").value.trim() : "",
     use_env_proxy: el("cfgUseEnvProxy") ? el("cfgUseEnvProxy").checked : true,
+    edge_voice: el("cfgEdgeVoice") ? el("cfgEdgeVoice").value : "",
     mic_tk_device: el("cfgMicTk") ? el("cfgMicTk").value : "",
     spk_tk_device: el("cfgSpkTk") ? el("cfgSpkTk").value : "",
     mic_fa_device: el("cfgMicFa") ? el("cfgMicFa").value : "",
@@ -287,10 +277,6 @@ async function loadState() {
   try {
     const st = await apiCall("get_initial_state", "/api/state");
     const c = st.cfg || {};
-    if (el("cfgProviderMode")) el("cfgProviderMode").value = c.provider_mode || "hybrid_groq_first";
-    if (el("cfgGroqKey")) el("cfgGroqKey").value = c.groq_api_key || "";
-    if (el("cfgGeminiKey")) el("cfgGeminiKey").value = c.api_key || "";
-    if (el("cfgTtsMode")) el("cfgTtsMode").value = c.tts_mode || "edge_first";
     if (el("cfgTtsRate")) el("cfgTtsRate").value = c.tts_rate || "+0%";
     if (el("cfgProxy")) el("cfgProxy").value = c.proxy_url || "";
     if (el("cfgUseEnvProxy")) el("cfgUseEnvProxy").checked = Boolean(c.use_env_proxy ?? true);
@@ -299,10 +285,7 @@ async function loadState() {
     if (el("cfgMaxSec")) el("cfgMaxSec").value = c.max_utterance_sec || 18;
     if (el("maxSecVal")) el("maxSecVal").textContent = el("cfgMaxSec") ? el("cfgMaxSec").value : "18";
     if (el("cfgPauseDuringTts")) el("cfgPauseDuringTts").checked = Boolean(c.pause_mic_during_tts);
-    populateSelect(el("cfgGroqModel"), st.groq_models || ["openai/gpt-oss-120b","openai/gpt-oss-20b","llama-3.3-70b-versatile","llama-3.1-8b-instant"], c.groq_model);
-    populateSelect(el("cfgGeminiModel"), st.gemini_models || ["gemini-2.5-flash","gemini-2.0-flash","gemini-2.5-flash-lite"], c.model);
     populateSelect(el("cfgEdgeVoice"), st.edge_voices || [{id:"tr-TR-EmelNeural",label:"Emel (زن - گرم و طبیعی)"},{id:"tr-TR-AhmetNeural",label:"Ahmet (مرد - طبیعی و رسا)"}], c.edge_voice, true);
-    populateSelect(el("cfgGeminiVoice"), st.gemini_voices || ["Zephyr","Sulafat","Vindemiatrix","Aoede","Kore"], c.tts_voice);
     populateSelect(el("cfgMicTk"), st.inputs || ["Default (سیستم)"], c.mic_tk_device);
     populateSelect(el("cfgSpkTk"), st.outputs || ["Default (سیستم)"], c.spk_tk_device);
     populateSelect(el("cfgMicFa"), st.inputs || ["Default (سیستم)"], c.mic_fa_device);
@@ -372,23 +355,11 @@ on("btnRefreshDevices", "click", async () => {
 });
 on("btnTestConn", "click", async () => {
   await saveConfigSilent();
-  showToast("⏳ در حال بررسی اتصال... لطفاً صبر کنید", 60000);
+  showToast("⏳ در حال بررسی اتصال موتور رایگان...", 60000);
   try {
     const res = await apiCall("test_connection", "/api/test");
     showToast(res && res.message ? res.message : "⚠️ نتیجه‌ای دریافت نشد", 8000);
   } catch (e) { showToast(`❌ خطا: ${e}`, 8000); }
-});
-on("btnFetchModels", "click", async () => {
-  await saveConfigSilent();
-  showToast("⏳ در حال دریافت مدل‌ها...", 30000);
-  try {
-    const res = await apiCall("fetch_gemini_models", "/api/gemini_models");
-    if (res.ok) {
-      populateSelect(el("cfgGeminiModel"), res.models, el("cfgGeminiModel") ? el("cfgGeminiModel").value : "");
-      enhanceAllSelects();
-      showToast(`✓ ${res.models.length} مدل Gemini دریافت شد`);
-    } else showToast(`❌ ${res.error}`, 5000);
-  } catch (e) { showToast(`❌ خطا: ${e}`, 6000); }
 });
 window.addEventListener("keydown", async (e) => {
   if (e.key === "F4") { e.preventDefault(); await saveConfigSilent(); await apiCall("toggle_live", "/api/toggle", isPyWebView() ? "tk_to_fa" : { mode: "tk_to_fa" }); }
@@ -399,7 +370,7 @@ window.addEventListener("keydown", async (e) => {
   }
 });
 
-// ============ بوت مطمئن (رفع باگ آماده‌نبودن API) ============
+// ============ بوت مطمئن ============
 let _booted = false;
 async function bootApp() {
   if (_booted) return;

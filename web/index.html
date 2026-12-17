@@ -16,7 +16,7 @@
       <div class="logo-3d"><div class="logo-core"></div></div>
       <div>
         <h1>VoiceBridge <span class="pro-tag">STUDIO 3D PRO</span></h1>
-        <p class="subtitle">مترجم هم‌زمان صوتی ترکمنی ↔ فارسی • نوار صدای سه‌بعدی</p>
+        <p class="subtitle">مترجم هم‌زمان صوتی ترکمنی ↔ فارسی • هوش مصنوعی رایگان بدون کلید</p>
       </div>
     </div>
     <div class="header-actions">
@@ -81,33 +81,8 @@
     <div class="glass-card settings-card">
       <div class="settings-grid">
         <div class="setting-group">
-          <h3>🧠 موتور هوش مصنوعی و ترجمه</h3>
-          <label><span>حالت انتخاب موتور</span>
-            <select id="cfgProviderMode">
-              <option value="hybrid_groq_first">خودکار (اول Groq + پشتیبان Gemini)</option>
-              <option value="groq_only">فقط Groq</option>
-              <option value="gemini_only">فقط Gemini</option>
-            </select>
-          </label>
-          <label><span>کلید Groq API (رایگان از console.groq.com)</span><input id="cfgGroqKey" type="password" placeholder="gsk_..."/></label>
-          <label><span>مدل ترجمه Groq (مدل‌های فعال)</span><select id="cfgGroqModel"></select></label>
-          <label><span>کلید Gemini API (اختیاری / پشتیبان)</span><input id="cfgGeminiKey" type="password" placeholder="AIza..."/></label>
-          <div class="inline-row">
-            <label class="grow"><span>مدل Gemini</span><select id="cfgGeminiModel"></select></label>
-            <button id="btnFetchModels" type="button" class="btn btn-blue">دریافت مدل‌ها</button>
-          </div>
-        </div>
-
-        <div class="setting-group">
-          <h3>🔊 گوینده طبیعی و تنظیمات شبکه</h3>
-          <label><span>موتور گوینده (TTS)</span>
-            <select id="cfgTtsMode">
-              <option value="edge_first">Edge TTS عصبی (رایگان + بهینه‌سازی ترکمنی)</option>
-              <option value="gemini_first">اول Gemini TTS + سوییچ خودکار روی Edge TTS</option>
-            </select>
-          </label>
-          <label><span>گوینده رایگان Edge TTS</span><select id="cfgEdgeVoice"></select></label>
-          <label><span>گوینده Gemini TTS (در صورت استفاده)</span><select id="cfgGeminiVoice"></select></label>
+          <h3>🧠 موتور هوش مصنوعی ترجمه (رایگان و بدون کلید)</h3>
+          <p style="font-size:0.8rem;color:#94a3b8;line-height:1.5">این نسخه از هوش مصنوعی رایگان استفاده می‌کند و نیازی به هیچ کلید API ندارد. ترجمه به‌صورت خودکار با Google Translate و MyMemory انجام می‌شود و در ایران بدون VPN کار می‌کند.</p>
           <label><span>سرعت گفتار</span>
             <select id="cfgTtsRate">
               <option value="-10%">کمی آرام‌تر (-10%)</option>
@@ -117,6 +92,11 @@
           </label>
           <label><span>پروکسی HTTP (اختیاری - مثلاً http://127.0.0.1:10809)</span><input id="cfgProxy" type="text" placeholder="خالی = مستقیم یا پروکسی سیستم"/></label>
           <label class="checkbox-row"><input id="cfgUseEnvProxy" type="checkbox"/><span>استفاده از پروکسی سیستم / متغیرهای محیطی</span></label>
+        </div>
+
+        <div class="setting-group">
+          <h3>🔊 گوینده طبیعی (TTS رایگان)</h3>
+          <label><span>گوینده رایگان Edge TTS</span><select id="cfgEdgeVoice"></select></label>
         </div>
 
         <div class="setting-group full-span">
@@ -139,7 +119,7 @@
           <button id="btnSave" type="button" class="btn btn-green">💾 ذخیره تنظیمات</button>
           <button id="btnRefreshDevices" type="button" class="btn btn-ghost">🔄 تازه‌سازی صداها</button>
         </div>
-        <button id="btnTestConn" type="button" class="btn btn-purple">🩺 تست اتصال Groq و Gemini</button>
+        <button id="btnTestConn" type="button" class="btn btn-purple">🩺 تست اتصال موتور رایگان</button>
       </div>
     </div>
   </main>
@@ -148,9 +128,9 @@
     <div class="glass-card help-card">
       <h3>📘 راهنمای سریع مکالمه طولانی و روان</h3>
       <ul>
-        <li><strong>چطور ۳ تا ۴ ساعت مکالمه کنیم؟</strong> از <code>console.groq.com</code> کلید رایگان بگیرید و در تنظیمات وارد کنید. مدل‌های جدید مثل <code>openai/gpt-oss-120b</code> جایگزین مدل‌های منسوخ شده‌اند.</li>
-        <li><strong>اگر Groq خطای 403 داد چه کنیم؟</strong> سرور VPN را عوض کنید یا حالت موتور را روی «خودکار» یا «فقط Gemini» بگذارید.</li>
-        <li><strong>چرا وسط جمله قطع نمی‌شود؟</strong> زمان مکث پایان جمله روی <code>1.35 ثانیه</code> تنظیم شده و بافر پیش‌ضبط اول کلمه حفظ می‌شود.</li>
+        <li><strong>بدون کلید API:</strong> ترجمه با موتورهای رایگان Google Translate و MyMemory انجام می‌شود و در ایران بدون VPN کار می‌کند.</li>
+        <li><strong>تشخیص گفتار آفلاین:</strong> با Vosk انجام می‌شود؛ در اولین اجرا مدل‌های فارسی و ترکی به‌طور خودکار دانلود می‌شوند.</li>
+        <li><strong>صدای طبیعی:</strong> Edge TTS رایگان و نامحدود با گوینده‌های گرم و طبیعی.</li>
         <li><strong>کلیدهای میانبر:</strong> <code>F4</code> شنیدن ترکمنی، <code>F5</code> صحبت فارسی، <code>Ctrl+Q</code> خروج.</li>
       </ul>
     </div>
