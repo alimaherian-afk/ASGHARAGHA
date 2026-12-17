@@ -31,10 +31,8 @@ body {
   background: linear-gradient(160deg, #081124 0%, #060a16 55%, #03060e 100%);
   color: var(--text);
   line-height: 1.5;
-  user-select: none;
 }
 
-/* پس‌زمینه سبک و امن (بدون blur سنگین) */
 .bg-glow {
   position: fixed;
   inset: 0;
@@ -59,7 +57,6 @@ body {
   overflow: hidden;
 }
 
-/* کارت‌های 3D سبک بدون backdrop-filter */
 .panel {
   background: linear-gradient(160deg, #131e36 0%, #0b1224 100%);
   border: 1px solid var(--border);
@@ -70,7 +67,6 @@ body {
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-/* Header */
 .header {
   padding: 9px 14px;
   display: flex;
@@ -194,7 +190,6 @@ body {
   box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
 }
 
-/* Visualizer 3D */
 .visualizer-bar {
   padding: 8px 14px 10px;
   flex-shrink: 0;
@@ -254,7 +249,6 @@ body {
   border-radius: 50%;
 }
 
-/* Panels & Scroll */
 .tab-panel {
   display: none;
   flex: 1 1 0;
@@ -334,12 +328,8 @@ body {
 .btn-cyan { background: linear-gradient(180deg, #0ea5e9, #0284c7); }
 .btn-purple { background: linear-gradient(180deg, #9333ea, #7c3aed); }
 .btn-green { background: linear-gradient(180deg, #22c55e, #16a34a); }
-.btn-blue { background: linear-gradient(180deg, #3b82f6, #2563eb); }
 .btn-red { background: linear-gradient(180deg, #f87171, #dc2626) !important; }
-.btn-ghost {
-  background: linear-gradient(180deg, #334155, #1e293b);
-  color: #e2e8f0;
-}
+.btn-ghost { background: linear-gradient(180deg, #334155, #1e293b); color: #e2e8f0; }
 
 .chat-feed {
   flex: 1 1 0;
@@ -413,11 +403,8 @@ body {
   outline: none;
   box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6);
 }
-.quick-bar input:focus {
-  border-color: var(--purple);
-}
+.quick-bar input:focus { border-color: var(--purple); }
 
-/* Settings & Help Scroll */
 .settings-card, .help-card {
   padding: 16px;
   flex: 1 1 0;
@@ -433,7 +420,6 @@ body {
   grid-template-columns: 1fr 1fr;
   gap: 14px;
 }
-.full-span { grid-column: 1 / -1; }
 @media (max-width: 860px) {
   .settings-grid { grid-template-columns: 1fr; }
 }
@@ -445,18 +431,25 @@ body {
   padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 11px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  overflow: visible;
 }
 .setting-group h3 {
   font-size: 0.92rem;
   color: var(--cyan);
 }
 
-.setting-group label {
+.setting-group label,
+.field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+  font-size: 0.8rem;
+  color: #cbd5e1;
+}
+
+.field-label {
   font-size: 0.8rem;
   color: #cbd5e1;
 }
@@ -472,21 +465,23 @@ body {
   font-size: 0.83rem;
   outline: none;
   box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6);
+  user-select: text;
 }
-.setting-group input:focus {
-  border-color: var(--cyan);
-}
+.setting-group input:focus { border-color: var(--cyan); }
 
 .note-box {
   background: #10203d;
   border: 1px solid rgba(56, 189, 248, 0.4);
   border-radius: 10px;
-  padding: 9px 12px;
-  font-size: 0.82rem;
+  padding: 10px 12px;
+  font-size: 0.84rem;
   color: #e0f2fe;
 }
+.small-note {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
 
-/* Range Sliders */
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
@@ -510,18 +505,15 @@ input[type="range"]::-webkit-slider-thumb {
   cursor: pointer;
 }
 
-/* Custom 3D Select */
+/* ============ Custom Dropdown (بدون مشکل کلیک و اسکرول) ============ */
 .native-select-hidden {
-  position: absolute !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-  width: 1px !important;
-  height: 1px !important;
+  display: none !important;
 }
 
 .cselect-wrapper {
   position: relative;
   width: 100%;
+  z-index: 40;
 }
 
 .cselect-trigger {
@@ -543,11 +535,9 @@ input[type="range"]::-webkit-slider-thumb {
   box-shadow: 0 4px 0 #030712, inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .cselect-trigger:hover { border-color: var(--cyan); }
-.cselect-trigger:active,
 .cselect-trigger.open {
-  transform: translateY(2px);
   border-color: var(--cyan);
-  box-shadow: 0 1px 0 #030712;
+  box-shadow: 0 1px 0 #030712, 0 0 0 3px rgba(56, 189, 248, 0.22);
 }
 .cselect-label {
   overflow: hidden;
@@ -563,21 +553,28 @@ input[type="range"]::-webkit-slider-thumb {
   transform: rotate(180deg);
 }
 
-.cselect-floating-menu {
-  position: fixed;
-  z-index: 99999;
+.cselect-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  z-index: 9999;
   display: none;
   flex-direction: column;
   gap: 4px;
-  max-height: 280px;
+  max-height: 210px;
   overflow-y: auto;
   padding: 6px;
   background: #0b1326;
-  border: 1px solid rgba(56, 189, 248, 0.5);
+  border: 1px solid rgba(56, 189, 248, 0.55);
   border-radius: 11px;
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.85);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.85), 0 0 18px rgba(56, 189, 248, 0.2);
 }
-.cselect-floating-menu.open { display: flex; }
+.cselect-menu.open { display: flex; }
+.cselect-menu.open-up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
 
 .cselect-option {
   display: flex;
@@ -590,6 +587,7 @@ input[type="range"]::-webkit-slider-thumb {
   color: #e2e8f0;
   cursor: pointer;
   border: 1px solid transparent;
+  user-select: none;
 }
 .cselect-option:hover {
   background: #16284a;
@@ -619,15 +617,6 @@ input[type="range"]::-webkit-slider-thumb {
   accent-color: #38bdf8;
 }
 
-.vad-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-@media (max-width: 760px) {
-  .vad-grid { grid-template-columns: 1fr; }
-}
-
 .settings-footer {
   display: flex;
   justify-content: space-between;
@@ -639,7 +628,6 @@ input[type="range"]::-webkit-slider-thumb {
 }
 .left-btns { display: flex; gap: 8px; }
 
-/* Help Guide & SVGs */
 .help-card h3 {
   color: var(--cyan);
   margin-bottom: 12px;
@@ -680,7 +668,6 @@ input[type="range"]::-webkit-slider-thumb {
   border-radius: 8px;
 }
 
-/* Scrollbars */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: #040812; }
 ::-webkit-scrollbar-thumb {
