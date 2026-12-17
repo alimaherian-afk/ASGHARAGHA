@@ -1,9 +1,6 @@
+PyQt6
+numpy
 sounddevice
 soundfile
-numpy
 edge-tts
-pywebview
 pyttsx3
-SpeechRecognition
-pythonnet
-clr_loader
