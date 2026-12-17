@@ -104,26 +104,27 @@
             <label>
               <span>حالت انتخاب موتور</span>
               <select id="cfgProviderMode">
-                <option value="hybrid_groq_first">خودکار (اول Groq + پشتیبان Gemini)</option>
+                <option value="free_no_key" selected>رایگان بدون کلید (پیش‌فرض - بدون نیاز به VPN و API)</option>
+                <option value="hybrid_groq_first">خودکار (اول Groq + پشتیبان Gemini + رایگان)</option>
                 <option value="groq_only">فقط Groq</option>
                 <option value="gemini_only">فقط Gemini</option>
               </select>
             </label>
             <label>
-              <span>کلید Groq API (رایگان از console.groq.com)</span>
-              <input id="cfgGroqKey" type="password" placeholder="gsk_..." />
+              <span>کلید Groq API (اختیاری - رایگان از console.groq.com)</span>
+              <input id="cfgGroqKey" type="password" placeholder="gsk_... (اختیاری)" />
             </label>
             <label>
-              <span>مدل ترجمه Groq</span>
+              <span>مدل ترجمه Groq (اختیاری)</span>
               <select id="cfgGroqModel"></select>
             </label>
             <label>
               <span>کلید Gemini API (اختیاری / پشتیبان)</span>
-              <input id="cfgGeminiKey" type="password" placeholder="AIza..." />
+              <input id="cfgGeminiKey" type="password" placeholder="AIza... (اختیاری)" />
             </label>
             <div class="inline-row">
               <label class="grow">
-                <span>مدل Gemini</span>
+                <span>مدل Gemini (اختیاری)</span>
                 <select id="cfgGeminiModel"></select>
               </label>
               <button id="btnFetchModels" type="button" class="btn btn-blue">دریافت مدل‌ها</button>
@@ -152,7 +153,7 @@
               <span>سرعت گفتار</span>
               <select id="cfgTtsRate">
                 <option value="-10%">کمی آرام‌تر (-10%)</option>
-                <option value="+0%">عادی و طبیعی (0%)</option>
+                <option value="+0%" selected>عادی و طبیعی (0%)</option>
                 <option value="+10%">کمی تندتر (+10%)</option>
               </select>
             </label>
@@ -161,7 +162,7 @@
               <input id="cfgProxy" type="text" placeholder="خالی = مستقیم یا پروکسی سیستم" />
             </label>
             <label class="checkbox-row">
-              <input id="cfgUseEnvProxy" type="checkbox" />
+              <input id="cfgUseEnvProxy" type="checkbox" checked />
               <span>استفاده از پروکسی سیستم / متغیرهای محیطی</span>
             </label>
           </div>
@@ -173,6 +174,8 @@
               💡 <strong>تنظیمات میکروفون و بلندگو داخل برنامه حذف شده است.</strong>
               برنامه به‌صورت خودکار از <strong>دستگاه پیش‌فرض ویندوز (Playback / Recording)</strong> استفاده می‌کند.
               برای تنظیم دقیق هندزفری، لپ‌تاپ و ویدیو چت، به تب <strong>«راهنما و ساند ویندوز»</strong> برو.
+              <br/>
+              ✅ حالت <strong>«رایگان بدون کلید»</strong> بدون نیاز به VPN و کلید API کار می‌کند.
             </div>
 
             <div class="vad-grid">
@@ -196,7 +199,7 @@
           <div class="left-btns">
             <button id="btnSave" type="button" class="btn btn-green">💾 ذخیره تنظیمات</button>
           </div>
-          <button id="btnTestConn" type="button" class="btn btn-purple">🩺 تست اتصال Groq و Gemini</button>
+          <button id="btnTestConn" type="button" class="btn btn-purple">🩺 تست اتصال و بررسی موتورها</button>
         </div>
       </div>
     </main>
@@ -218,14 +221,12 @@
             برای شنیدن صدای ویدیو چت و ترجمه فارسی خودت، هدست را پیش‌فرض پخش کن.
           </p>
 
-          <!-- SVG Playback Tab -->
           <div class="svg-box">
             <div class="svg-caption">🖼️ نمای شماتیک تب Playback (پخش) در کنترل پنل ویندوز</div>
             <svg viewBox="0 0 760 260" xmlns="http://www.w3.org/2000/svg" class="win-sound-svg">
               <rect x="0" y="0" width="760" height="260" rx="12" fill="#0b1326" stroke="#38bdf8" stroke-width="1.5"/>
               <text x="24" y="32" fill="#f8fafc" font-size="15" font-weight="bold">Sound</text>
               <line x1="0" y1="46" x2="760" y2="46" stroke="#1e293b" stroke-width="2"/>
-              <!-- Tabs -->
               <rect x="20" y="54" width="96" height="28" rx="4" fill="#1e293b" stroke="#38bdf8"/>
               <text x="40" y="73" fill="#38bdf8" font-size="12" font-weight="bold">Playback</text>
               <rect x="122" y="54" width="96" height="28" rx="4" fill="#111827" stroke="#334155"/>
@@ -233,9 +234,7 @@
               <rect x="224" y="54" width="76" height="28" rx="4" fill="#111827" stroke="#334155"/>
               <text x="240" y="73" fill="#94a3b8" font-size="12">Sounds</text>
 
-              <!-- Device list -->
               <rect x="20" y="94" width="340" height="140" rx="8" fill="#060b18" stroke="#334155"/>
-              <!-- Row 1: Headset default -->
               <rect x="28" y="102" width="324" height="54" rx="6" fill="#13213e" stroke="#22c55e" stroke-width="1.5"/>
               <circle cx="50" cy="129" r="13" fill="#1e293b" stroke="#38bdf8"/>
               <text x="45" y="134" fill="#38bdf8" font-size="14">🎧</text>
@@ -244,20 +243,17 @@
               <circle cx="330" cy="129" r="9" fill="#22c55e"/>
               <text x="325" y="133" fill="#fff" font-size="12" font-weight="bold">✓</text>
 
-              <!-- Row 2: Speakers -->
               <rect x="28" y="164" width="324" height="54" rx="6" fill="#0b1428" stroke="#334155"/>
               <circle cx="50" cy="191" r="13" fill="#1e293b" stroke="#94a3b8"/>
               <text x="45" y="196" fill="#cbd5e1" font-size="14">🔊</text>
               <text x="72" y="186" fill="#e2e8f0" font-size="13">Speakers (Laptop)</text>
               <text x="72" y="204" fill="#94a3b8" font-size="11">Ready (اسپیکر لپ‌تاپ)</text>
 
-              <!-- Right side buttons -->
               <rect x="390" y="120" width="130" height="32" rx="6" fill="#1e293b" stroke="#475569"/>
               <text x="415" y="140" fill="#e2e8f0" font-size="12">Set Default</text>
               <rect x="390" y="162" width="130" height="32" rx="6" fill="#1e293b" stroke="#475569"/>
               <text x="425" y="182" fill="#e2e8f0" font-size="12">Configure</text>
 
-              <!-- Footer -->
               <rect x="560" y="212" width="84" height="28" rx="6" fill="#1e293b" stroke="#475569"/>
               <text x="592" y="231" fill="#e2e8f0" font-size="12">OK</text>
               <rect x="652" y="212" width="84" height="28" rx="6" fill="#1e293b" stroke="#475569"/>
@@ -272,14 +268,12 @@
             <br/>• اگر می‌خواهی <strong>صدای ترکمن از ویدیو چت (F4)</strong> گرفته شود: یا میکروفون لپ‌تاپ را پیش‌فرض کن (تا صدای اسپیکر را بشنود)، یا <code>Stereo Mix</code> را فعال و پیش‌فرض کن (صدای خروجی سیستم را مستقیم می‌گیرد).
           </p>
 
-          <!-- SVG Recording Tab -->
           <div class="svg-box">
             <div class="svg-caption">🖼️ نمای شماتیک تب Recording (ضبط) در کنترل پنل ویندوز</div>
             <svg viewBox="0 0 760 260" xmlns="http://www.w3.org/2000/svg" class="win-sound-svg">
               <rect x="0" y="0" width="760" height="260" rx="12" fill="#0b1326" stroke="#a855f7" stroke-width="1.5"/>
               <text x="24" y="32" fill="#f8fafc" font-size="15" font-weight="bold">Sound</text>
               <line x1="0" y1="46" x2="760" y2="46" stroke="#1e293b" stroke-width="2"/>
-              <!-- Tabs -->
               <rect x="20" y="54" width="96" height="28" rx="4" fill="#111827" stroke="#334155"/>
               <text x="40" y="73" fill="#94a3b8" font-size="12">Playback</text>
               <rect x="122" y="54" width="96" height="28" rx="4" fill="#1e293b" stroke="#a855f7"/>
@@ -287,9 +281,7 @@
               <rect x="224" y="54" width="76" height="28" rx="4" fill="#111827" stroke="#334155"/>
               <text x="240" y="73" fill="#94a3b8" font-size="12">Sounds</text>
 
-              <!-- Device list -->
               <rect x="20" y="94" width="340" height="140" rx="8" fill="#060b18" stroke="#334155"/>
-              <!-- Row 1: Microphone -->
               <rect x="28" y="102" width="324" height="54" rx="6" fill="#211338" stroke="#a855f7" stroke-width="1.5"/>
               <circle cx="50" cy="129" r="13" fill="#1e293b" stroke="#a855f7"/>
               <text x="45" y="134" fill="#c084fc" font-size="14">🎤</text>
@@ -298,14 +290,12 @@
               <circle cx="330" cy="129" r="9" fill="#22c55e"/>
               <text x="325" y="133" fill="#fff" font-size="12" font-weight="bold">✓</text>
 
-              <!-- Row 2: Stereo Mix -->
               <rect x="28" y="164" width="324" height="54" rx="6" fill="#0b1428" stroke="#334155"/>
               <circle cx="50" cy="191" r="13" fill="#1e293b" stroke="#94a3b8"/>
               <text x="45" y="196" fill="#cbd5e1" font-size="14">🎵</text>
               <text x="72" y="186" fill="#e2e8f0" font-size="13">Stereo Mix (Realtek)</text>
               <text x="72" y="204" fill="#94a3b8" font-size="11">ضبط صدای خروجی سیستم / ویدیو چت</text>
 
-              <!-- Right side -->
               <rect x="390" y="120" width="130" height="32" rx="6" fill="#1e293b" stroke="#475569"/>
               <text x="415" y="140" fill="#e2e8f0" font-size="12">Set Default</text>
               <rect x="390" y="162" width="130" height="32" rx="6" fill="#1e293b" stroke="#475569"/>
@@ -326,7 +316,13 @@
           </p>
 
           <p>
-            <strong>۵) اگر صدا پخش نشد:</strong> برنامه همیشه متن ترجمه را می‌نویسد؛ فقط مطمئن شو خروجی پیش‌فرض ویندوز در تب Playback روی هدست/اسپیکر فعال است و صدای آن Mute نیست.
+            <strong>۵) حالت رایگان بدون کلید:</strong>
+            در تب تنظیمات، گزینه‌ی موتور روی <code>رایگان بدون کلید (پیش‌فرض)</code> باشد. نیازی به کلید Groq یا Gemini و نیازی به VPN نیست.
+            تشخیص صدا با Google Speech رایگان، ترجمه با Google Translate / MyMemory رایگان و گوینده با Edge TTS رایگان انجام می‌شود.
+          </p>
+
+          <p>
+            <strong>۶) اگر صدا پخش نشد:</strong> برنامه همیشه متن ترجمه را می‌نویسد؛ فقط مطمئن شو خروجی پیش‌فرض ویندوز در تب Playback روی هدست/اسپیکر فعال است و صدای آن Mute نیست.
           </p>
         </div>
       </div>
