@@ -19,55 +19,39 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "web" | Out-Null
-
           foreach ($f in @("index.html", "app.js", "styles.css")) {
-            if (Test-Path $f) {
+            if (-not (Test-Path "web\$f") -and (Test-Path $f)) {
               Copy-Item $f "web\$f" -Force
             }
           }
-
           if (-not (Test-Path "web\index.html")) {
-            $idx = Get-ChildItem -Recurse -Filter "index.html" | Select-Object -First 1
-            if (-not $idx) { throw "index.html not found anywhere in repo!" }
-            $srcDir = $idx.DirectoryName
-            Copy-Item "$srcDir\index.html" "web\index.html" -Force
-            foreach ($f in @("app.js", "styles.css")) {
-              $p = Join-Path $srcDir $f
-              if (Test-Path $p) {
-                Copy-Item $p "web\$f" -Force
-              } else {
-                $x = Get-ChildItem -Recurse -Filter $f | Select-Object -First 1
-                if ($x) { Copy-Item $x.FullName "web\$f" -Force }
-              }
-            }
+            throw "index.html not found in web/ or repo root!"
           }
-
-          Get-ChildItem web | Format-Table Name, Length
 
       - name: Install dependencies
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          pip install -U sounddevice soundfile numpy "edge-tts>=7.0.2" pywebview pillow pyinstaller vosk cffi
           if (Test-Path requirements.txt) {
             pip install -r requirements.txt
           }
+          pip install sounddevice soundfile numpy pyttsx3 edge-tts pywebview pyinstaller pillow SpeechRecognition
 
       - name: Build EXE
         shell: pwsh
         run: |
           $iconArg = @()
-          if (Test-Path "icon.ico") { $iconArg = @("--icon=icon.ico") }
-          pyinstaller --noconfirm --clean --onefile --windowed --name VoiceBridge `
+          if (Test-Path "icon.ico") {
+            $iconArg = @("--icon=icon.ico")
+          }
+          pyinstaller --noconfirm --onefile --windowed --name VoiceBridge `
             --add-data "web;web" `
             --collect-all sounddevice `
             --collect-all soundfile `
             --collect-all edge_tts `
             --collect-all webview `
-            --collect-submodules webview `
-            --collect-all vosk `
-            --collect-all cffi `
-            --hidden-import _cffi_backend `
+            --collect-all speech_recognition `
+            --hidden-import speech_recognition `
             --hidden-import webview.platforms.edgechromium `
             --hidden-import webview.platforms.winforms `
             @iconArg main.py
@@ -81,7 +65,7 @@ jobs:
           $iss = @'
           [Setup]
           AppName=VoiceBridge Studio Pro
-          AppVersion=3.2
+          AppVersion=3.0
           DefaultDirName={localappdata}\Programs\VoiceBridge
           DefaultGroupName=VoiceBridge
           OutputDir=installer_out
