@@ -68,6 +68,24 @@ def log_exception(ctx, exc):
     log_debug(f"EXCEPTION in {ctx}: {exc!r}\n{tb}")
 
 
+def sanitize_url(url):
+    """فقط کاراکترهای غیر ASCII آدرس را انکد می‌کند تا خطای ascii codec رخ ندهد."""
+    parts = urllib.parse.urlsplit(url)
+
+    def _enc(s):
+        out = []
+        for ch in s:
+            if ord(ch) < 128:
+                out.append(ch)
+            else:
+                out.append(urllib.parse.quote(ch, safe=""))
+        return "".join(out)
+
+    return urllib.parse.urlunsplit(
+        (parts.scheme, parts.netloc, _enc(parts.path), _enc(parts.query), parts.fragment)
+    )
+
+
 def load_config():
     defaults = {
         "edge_voice": "tr-TR-EmelNeural",
@@ -153,7 +171,8 @@ def build_opener(cfg):
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def http_request(method, url, cfg, data=None, headers=None, timeout=20):
+def http_request(method, url, cfg, data=None, headers=None, timeout=25):
+    url = sanitize_url(url)
     opener = build_opener(cfg)
     req_headers = {
         "User-Agent": BROWSER_UA,
@@ -181,19 +200,32 @@ def http_request(method, url, cfg, data=None, headers=None, timeout=20):
 def turkmen_to_natural_phonetics(text):
     out = []
     for ch in text:
-        if ch == "Ý": out.append("Y")
-        elif ch == "ý": out.append("y")
-        elif ch == "Ä": out.append("E")
-        elif ch == "ä": out.append("e")
-        elif ch == "Ň": out.append("N")
-        elif ch == "ň": out.append("ng")
-        elif ch == "Ž": out.append("J")
-        elif ch == "ž": out.append("j")
-        elif ch == "W": out.append("V")
-        elif ch == "w": out.append("v")
-        elif ch == "Y": out.append("I")
-        elif ch == "y": out.append("ı")
-        else: out.append(ch)
+        if ch == "Ý":
+            out.append("Y")
+        elif ch == "ý":
+            out.append("y")
+        elif ch == "Ä":
+            out.append("E")
+        elif ch == "ä":
+            out.append("e")
+        elif ch == "Ň":
+            out.append("N")
+        elif ch == "ň":
+            out.append("ng")
+        elif ch == "Ž":
+            out.append("J")
+        elif ch == "ž":
+            out.append("j")
+        elif ch == "W":
+            out.append("V")
+        elif ch == "w":
+            out.append("v")
+        elif ch == "Y":
+            out.append("I")
+        elif ch == "y":
+            out.append("ı")
+        else:
+            out.append(ch)
     return "".join(out)
 
 
@@ -213,7 +245,10 @@ def google_speech_stt(cfg, audio_16k, lang):
         f"&key={GOOGLE_SPEECH_KEY}&output=json"
     )
     _, raw = http_request(
-        "POST", url, cfg, data=pcm16,
+        "POST",
+        url,
+        cfg,
+        data=pcm16,
         headers={"Content-Type": "audio/l16; rate=16000; channels=1"},
         timeout=20,
     )
@@ -269,36 +304,89 @@ def auto_detect_and_transcribe(cfg, audio_16k):
     raise RuntimeError(f"تشخیص صدا انجام نشد: {last}")
 
 
-def free_translate_text(cfg, text, direction):
-    sl, tl = ("tk", "fa") if direction == "tk_to_fa" else ("fa", "tk")
-    try:
-        q = urllib.parse.quote(text)
-        url = (
-            "https://translate.googleapis.com/translate_a/single"
-            f"?client=gtx&sl={sl}&tl={tl}&dt=t&q={q}"
+def pollinations_translate(cfg, text, direction):
+    """ترجمه با هوش مصنوعی رایگان Pollinations (بدون کلید)."""
+    if direction == "tk_to_fa":
+        system_prompt = (
+            "You are a professional translator. Translate the user's Turkmen text into natural, "
+            "fluent everyday Persian. Output ONLY the Persian translation with no quotes, "
+            "no explanations, and no extra notes."
         )
-        _, data = http_request("GET", url, cfg, timeout=15)
-        if isinstance(data, list) and data:
-            segments = data[0] if isinstance(data[0], list) else []
-            out = "".join(
-                seg[0] for seg in segments
-                if isinstance(seg, list) and seg and isinstance(seg[0], str)
-            ).strip()
-            if out:
-                return out
-    except Exception as e:
-        log_exception("translate_google", e)
+    else:
+        system_prompt = (
+            "You are a professional translator. Translate the user's Persian text into natural everyday Turkmen "
+            "using standard Latin Turkmen orthography (ä, ö, ü, ý, ž, ş, ç, ň). "
+            "Output ONLY the Turkmen translation with no quotes, no explanations, and no extra notes."
+        )
+
+    payload = {
+        "model": "openai",
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": text},
+        ],
+        "temperature": 0.2,
+    }
+
+    data_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    _, resp = http_request(
+        "POST",
+        "https://text.pollinations.ai/openai",
+        cfg,
+        data=data_bytes,
+        headers={"Content-Type": "application/json; charset=utf-8"},
+        timeout=30,
+    )
+
+    out = ""
+    if isinstance(resp, dict):
+        choices = resp.get("choices") or []
+        if choices:
+            msg = choices[0].get("message") or {}
+            out = str(msg.get("content") or "").strip()
+    elif isinstance(resp, str):
+        out = resp.strip()
+
+    if not out:
+        raise RuntimeError("پاسخ خالی از هوش مصنوعی رایگان")
+
+    # تمیزکاری احتمالی برچسب‌ها
+    for tag in ("</think>", "Translation:", "ترجمه:"):
+        if tag in out:
+            out = out.split(tag, 1)[-1].strip()
+    return out.strip()
+
+
+def mymemory_translate(cfg, text, direction):
+    sl, tl = ("tk", "fa") if direction == "tk_to_fa" else ("fa", "tk")
+    url = (
+        "https://api.mymemory.translated.net/get?"
+        f"q={urllib.parse.quote(text, safe='')}&langpair={sl}|{tl}"
+    )
+    _, data = http_request("GET", url, cfg, timeout=20)
+    if isinstance(data, dict):
+        out = ((data.get("responseData") or {}).get("translatedText") or "").strip()
+        if out:
+            return out
+    raise RuntimeError("پاسخ خالی از MyMemory")
+
+
+def free_translate_text(cfg, text, direction):
+    """اول هوش مصنوعی رایگان Pollinations؛ در صورت خطا MyMemory."""
+    last_err = None
     try:
-        q = urllib.parse.quote(text)
-        url = f"https://api.mymemory.translated.net/get?q={q}&langpair={sl}|{tl}"
-        _, data = http_request("GET", url, cfg, timeout=15)
-        if isinstance(data, dict):
-            out = ((data.get("responseData") or {}).get("translatedText") or "").strip()
-            if out:
-                return out
+        return pollinations_translate(cfg, text, direction)
     except Exception as e:
-        log_exception("translate_mymemory", e)
-    raise RuntimeError("ترجمه رایگان در دسترس نیست")
+        last_err = e
+        log_exception("pollinations_translate", e)
+
+    try:
+        return mymemory_translate(cfg, text, direction)
+    except Exception as e:
+        last_err = e
+        log_exception("mymemory_translate", e)
+
+    raise RuntimeError(f"ترجمه رایگان انجام نشد: {last_err}")
 
 
 def edge_tts_to_audio(cfg, text, voice, rate):
@@ -455,8 +543,12 @@ class VoiceBridgeEngine(QObject):
             try:
                 blocksize = max(512, int(sr_try * 0.05))
                 stream = sd.InputStream(
-                    samplerate=sr_try, channels=1, dtype="float32",
-                    device=None, blocksize=blocksize, callback=_cb,
+                    samplerate=sr_try,
+                    channels=1,
+                    dtype="float32",
+                    device=None,
+                    blocksize=blocksize,
+                    callback=_cb,
                 )
                 stream.start()
                 self._active_input_sr = sr_try
@@ -535,28 +627,31 @@ class VoiceBridgeEngine(QObject):
             return
         audio = np.concatenate(frames, axis=0).reshape(-1)
         audio_16k = resample_audio(audio, int(native_sr), 16000)
+
         if modes == {"fa_to_tk"}:
             src_text, _ = free_transcribe(self.cfg, audio_16k, "fa")
             tr_text = free_translate_text(self.cfg, src_text, "fa_to_tk")
-            self.fa_tk_line.emit({"source": src_text, "translated": tr_text, "engine": "Free"})
+            self.fa_tk_line.emit({"source": src_text, "translated": tr_text, "engine": "AI Free"})
             if tr_text.strip():
                 self._speak_turkmen(tr_text)
+
         elif modes == {"tk_to_fa"}:
             src_text, _ = free_transcribe(self.cfg, audio_16k, "tk")
             tr_text = free_translate_text(self.cfg, src_text, "tk_to_fa")
-            self.tk_sub.emit({"source": src_text, "translated": tr_text, "engine": "Free"})
+            self.tk_sub.emit({"source": src_text, "translated": tr_text, "engine": "AI Free"})
             if self.cfg.get("play_fa_tts", True) and tr_text.strip():
                 self._speak_persian(tr_text)
+
         else:
             lang_kind, src_text, _ = auto_detect_and_transcribe(self.cfg, audio_16k)
             if lang_kind == "fa":
                 tr_text = free_translate_text(self.cfg, src_text, "fa_to_tk")
-                self.fa_tk_line.emit({"source": src_text, "translated": tr_text, "engine": "Auto"})
+                self.fa_tk_line.emit({"source": src_text, "translated": tr_text, "engine": "AI Free"})
                 if tr_text.strip():
                     self._speak_turkmen(tr_text)
             else:
                 tr_text = free_translate_text(self.cfg, src_text, "tk_to_fa")
-                self.tk_sub.emit({"source": src_text, "translated": tr_text, "engine": "Auto"})
+                self.tk_sub.emit({"source": src_text, "translated": tr_text, "engine": "AI Free"})
                 if self.cfg.get("play_fa_tts", True) and tr_text.strip():
                     self._speak_persian(tr_text)
 
@@ -564,14 +659,16 @@ class VoiceBridgeEngine(QObject):
         text = (text or "").strip()
         if not text:
             return
+
         def _work():
             try:
                 tk_text = free_translate_text(self.cfg, text, "fa_to_tk")
-                self.fa_tk_line.emit({"source": text, "translated": tk_text, "engine": "Free"})
+                self.fa_tk_line.emit({"source": text, "translated": tk_text, "engine": "AI Free"})
                 self._speak_turkmen(tk_text)
             except Exception as e:
                 log_exception("quick_text", e)
                 self.error_msg.emit(str(e))
+
         threading.Thread(target=_work, daemon=True).start()
 
     def replay_turkmen(self, text):
@@ -637,7 +734,7 @@ class VoiceBridgeEngine(QObject):
 
     def test_connection(self):
         import concurrent.futures
-        results = ["✅ موتور رایگان بدون کلید فعال است"]
+        results = ["✅ موتور رایگان بدون کلید فعال است (AI Free + MyMemory + Edge TTS)"]
 
         def _audio():
             try:
@@ -647,18 +744,19 @@ class VoiceBridgeEngine(QObject):
             except Exception as e:
                 return f"❌ مشکل دستگاه صدا: {e}"
 
-        def _google():
+        def _ai_translate():
             try:
-                _, data = http_request(
-                    "GET",
-                    "https://translate.googleapis.com/translate_a/single?client=gtx&sl=fa&tl=tk&dt=t&q=سلام",
-                    self.cfg, timeout=10,
-                )
-                if isinstance(data, list) and data:
-                    return "✅ Google Translate متصل است"
-                return "⚠️ پاسخ غیرمنتظره"
+                out = pollinations_translate(self.cfg, "سلام", "fa_to_tk")
+                return f"✅ هوش مصنوعی رایگان (Pollinations) متصل است → {out[:40]}"
             except Exception as e:
-                return f"❌ Google Translate: {e}"
+                return f"❌ هوش مصنوعی رایگان: {e}"
+
+        def _mymemory():
+            try:
+                out = mymemory_translate(self.cfg, "سلام", "fa_to_tk")
+                return f"✅ MyMemory پشتیبان متصل است → {out[:40]}"
+            except Exception as e:
+                return f"❌ MyMemory: {e}"
 
         def _speech():
             try:
@@ -669,11 +767,14 @@ class VoiceBridgeEngine(QObject):
                     f"&lang=fa-IR&key={GOOGLE_SPEECH_KEY}&output=json"
                 )
                 http_request(
-                    "POST", url, self.cfg, data=pcm16,
+                    "POST",
+                    url,
+                    self.cfg,
+                    data=pcm16,
                     headers={"Content-Type": "audio/l16; rate=16000; channels=1"},
                     timeout=10,
                 )
-                return "✅ Google Speech متصل است"
+                return "✅ Google Speech (تشخیص صدا) متصل است"
             except Exception as e:
                 return f"❌ Google Speech: {e}"
 
@@ -685,10 +786,13 @@ class VoiceBridgeEngine(QObject):
                 return "✅ Edge TTS آماده است"
             return "❌ Edge TTS وصل نشد"
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
-            for f in [ex.submit(fn) for fn in (_audio, _google, _speech, _edge)]:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
+            for f in [
+                ex.submit(fn)
+                for fn in (_audio, _ai_translate, _mymemory, _speech, _edge)
+            ]:
                 try:
-                    results.append(f.result(timeout=14))
+                    results.append(f.result(timeout=20))
                 except Exception as e:
                     results.append(f"❌ خطا: {e}")
         return "\n".join(results)
