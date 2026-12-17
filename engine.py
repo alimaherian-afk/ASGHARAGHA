@@ -96,8 +96,7 @@ def load_config():
         "max_utterance_sec": 18.0,
         "pause_mic_during_tts": False,
         "play_fa_tts": True,
-        "mic_tk_device": -1,
-        "mic_fa_device": -1,
+        "mic_device": -1,
         "spk_device": -1,
     }
     if CONFIG_PATH.exists():
@@ -120,7 +119,6 @@ def save_config(cfg):
 
 
 def list_input_devices():
-    """لیست (index, label) دستگاه‌های ورودی برای کمبوباکس."""
     result = [(-1, "Default (پیش‌فرض ویندوز)")]
     try:
         for i, d in enumerate(sd.query_devices()):
@@ -308,17 +306,6 @@ def google_speech_stt(cfg, audio_16k, lang):
     raise RuntimeError("صدایی تشخیص داده نشد")
 
 
-def free_transcribe(cfg, audio_16k, source_lang):
-    langs = ["fa-IR"] if source_lang == "fa" else ["tk-TM", "tr-TR", "az-AZ"]
-    last = None
-    for lang in langs:
-        try:
-            return google_speech_stt(cfg, audio_16k, lang)
-        except Exception as e:
-            last = e
-    raise RuntimeError(f"تشخیص صدا انجام نشد: {last}")
-
-
 def auto_detect_and_transcribe(cfg, audio_16k):
     try:
         fa_text, fa_conf = google_speech_stt(cfg, audio_16k, "fa-IR")
@@ -350,7 +337,6 @@ def pollinations_translate(cfg, text, direction):
             "using standard Latin Turkmen orthography (ä, ö, ü, ý, ž, ş, ç, ň). "
             "Output ONLY the Turkmen translation with no quotes, no explanations, and no extra notes."
         )
-
     payload = {
         "model": "openai",
         "messages": [
@@ -359,7 +345,6 @@ def pollinations_translate(cfg, text, direction):
         ],
         "temperature": 0.2,
     }
-
     data_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     _, resp = http_request(
         "POST",
@@ -369,7 +354,6 @@ def pollinations_translate(cfg, text, direction):
         headers={"Content-Type": "application/json; charset=utf-8"},
         timeout=30,
     )
-
     out = ""
     if isinstance(resp, dict):
         choices = resp.get("choices") or []
@@ -478,14 +462,19 @@ class VoiceBridgeEngine(QObject):
         self.cfg = load_config()
         self.player = AudioPlayer()
 
-        self.active_modes = set()
-        self._stream_tk = None
-        self._stream_fa = None
-        self._stream_shared = None
-        self._active_mic_labels = {"tk_to_fa": "", "fa_to_tk": "", "shared": ""}
+        self.live_active = False
+        self.rec_stream = None
+        self._active_mic_label = ""
+        self._active_input_sr = 48000
 
         self._paused_for_tts = False
         self._tts_mute_until = 0.0
+        self._pre_roll = deque(maxlen=12)
+        self._utterance_frames = []
+        self._is_speaking = False
+        self._silence_started_at = None
+        self._speech_started_at = None
+
         self._lock = threading.Lock()
         self._seg_queue = []
         self._seg_event = threading.Event()
@@ -495,17 +484,21 @@ class VoiceBridgeEngine(QObject):
         log_debug("=" * 60)
         log_debug("Engine initialized")
 
-    # ----------------- Device helpers -----------------
-    def _get_device_index(self, mode):
-        key = "mic_tk_device" if mode == "tk_to_fa" else "mic_fa_device"
-        val = self.cfg.get(key, -1)
+    def _input_device_index(self):
         try:
-            idx = int(val)
+            idx = int(self.cfg.get("mic_device", -1))
             return idx if idx >= 0 else None
         except Exception:
             return None
 
-    def _validate_input_device(self, idx):
+    def _output_device_index(self):
+        try:
+            idx = int(self.cfg.get("spk_device", -1))
+            return idx if idx >= 0 else None
+        except Exception:
+            return None
+
+    def _validate_input(self, idx):
         if idx is None:
             return True
         try:
@@ -514,31 +507,12 @@ class VoiceBridgeEngine(QObject):
         except Exception:
             return False
 
-    def _validate_output_device(self, idx):
-        if idx is None:
-            return True
-        try:
-            d = sd.query_devices(idx)
-            return d.get("max_output_channels", 0) > 0
-        except Exception:
-            return False
-
-    # ----------------- Live state -----------------
     def _emit_live_state(self):
-        mic = ""
-        if self._stream_shared is not None:
-            mic = self._active_mic_labels.get("shared", "")
-        elif self._stream_tk is not None:
-            mic = self._active_mic_labels.get("tk_to_fa", "")
-        elif self._stream_fa is not None:
-            mic = self._active_mic_labels.get("fa_to_tk", "")
         self.live_state_changed.emit({
-            "tk_to_fa": "tk_to_fa" in self.active_modes,
-            "fa_to_tk": "fa_to_tk" in self.active_modes,
-            "mic": mic,
+            "live": self.live_active,
+            "mic": self._active_mic_label,
         })
 
-    # ----------------- Config -----------------
     def update_config(self, new_cfg):
         for k, v in new_cfg.items():
             if k in self.cfg:
@@ -554,30 +528,34 @@ class VoiceBridgeEngine(QObject):
         save_config(self.cfg)
         self.status_msg.emit("✓ تنظیمات ذخیره شد")
 
-    # ----------------- Stream management -----------------
-    def _open_stream(self, device_index, mode):
-        """mode: 'tk_to_fa' | 'fa_to_tk' | 'shared'"""
+    def _open_input_stream(self):
+        self._close_input_stream()
+
+        dev_idx = self._input_device_index()
+        if not self._validate_input(dev_idx):
+            log_debug(f"input device {dev_idx} invalid, fallback to default")
+            dev_idx = None
+
         rms_thresh = float(self.cfg.get("silence_threshold", 0.004))
         hang_sec = float(self.cfg.get("silence_hang", 1.35))
         max_sec = float(self.cfg.get("max_utterance_sec", 18.0))
 
-        native_sr = get_device_samplerate(device_index)
+        self._pre_roll.clear()
+        self._utterance_frames = []
+        self._is_speaking = False
+        self._silence_started_at = None
+        self._speech_started_at = None
 
-        state = {
-            "pre_roll": deque(maxlen=12),
-            "frames": [],
-            "is_speaking": False,
-            "silence_started_at": None,
-            "speech_started_at": None,
-            "native_sr": native_sr,
-            "last_level_emit": 0.0,
-        }
+        native_sr = get_device_samplerate(dev_idx)
+        self._active_input_sr = native_sr
+
+        last_level_emit = [0.0]
 
         def _cb(indata, frames, time_info, status):
             now = time.time()
-            if not self.active_modes or self._paused_for_tts or now < self._tts_mute_until:
-                if now - state["last_level_emit"] > 0.1:
-                    state["last_level_emit"] = now
+            if not self.live_active or self._paused_for_tts or now < self._tts_mute_until:
+                if now - last_level_emit[0] > 0.1:
+                    last_level_emit[0] = now
                     self.level_changed.emit(0)
                 return
 
@@ -585,40 +563,40 @@ class VoiceBridgeEngine(QObject):
             rms = float(np.sqrt(np.mean(np.square(frame_copy)) + 1e-12))
             pct = min(100, int(rms * 900))
 
-            if now - state["last_level_emit"] > 0.05:
-                state["last_level_emit"] = now
+            if now - last_level_emit[0] > 0.05:
+                last_level_emit[0] = now
                 self.level_changed.emit(pct)
 
-            if not state["is_speaking"]:
-                state["pre_roll"].append(frame_copy)
+            if not self._is_speaking:
+                self._pre_roll.append(frame_copy)
                 if rms >= rms_thresh:
-                    state["is_speaking"] = True
-                    state["speech_started_at"] = now
-                    state["silence_started_at"] = None
-                    state["frames"] = list(state["pre_roll"])
-                    state["pre_roll"].clear()
+                    self._is_speaking = True
+                    self._speech_started_at = now
+                    self._silence_started_at = None
+                    self._utterance_frames = list(self._pre_roll)
+                    self._pre_roll.clear()
             else:
-                state["frames"].append(frame_copy)
-                speech_len = now - (state["speech_started_at"] or now)
+                self._utterance_frames.append(frame_copy)
+                speech_len = now - (self._speech_started_at or now)
                 if rms >= rms_thresh:
-                    state["silence_started_at"] = None
+                    self._silence_started_at = None
                 else:
-                    if state["silence_started_at"] is None:
-                        state["silence_started_at"] = now
+                    if self._silence_started_at is None:
+                        self._silence_started_at = now
                 ended_by_silence = (
-                    state["silence_started_at"] is not None
-                    and (now - state["silence_started_at"] >= hang_sec)
+                    self._silence_started_at is not None
+                    and (now - self._silence_started_at >= hang_sec)
                 )
                 ended_by_max = speech_len >= max_sec
                 if ended_by_silence or ended_by_max:
-                    chunk = state["frames"]
-                    state["frames"] = []
-                    state["is_speaking"] = False
-                    state["silence_started_at"] = None
-                    state["speech_started_at"] = None
+                    chunk = self._utterance_frames
+                    self._utterance_frames = []
+                    self._is_speaking = False
+                    self._silence_started_at = None
+                    self._speech_started_at = None
                     if speech_len >= 0.35 and chunk:
                         with self._lock:
-                            self._seg_queue.append((mode, set(self.active_modes), chunk, native_sr))
+                            self._seg_queue.append((chunk, native_sr))
                         self._seg_event.set()
 
         attempts = [native_sr, 48000, 16000]
@@ -630,51 +608,284 @@ class VoiceBridgeEngine(QObject):
                     samplerate=sr_try,
                     channels=1,
                     dtype="float32",
-                    device=device_index,
+                    device=dev_idx,
                     blocksize=blocksize,
                     callback=_cb,
                 )
                 stream.start()
-                dev_name = get_device_name(device_index)
+                self._active_input_sr = sr_try
+                dev_name = get_device_name(dev_idx)
                 label = f"{dev_name} ({sr_try} Hz)"
-                log_debug(f"opened stream mode={mode} dev={device_index} sr={sr_try} -> {label}")
+                log_debug(f"input stream opened: dev={dev_idx} sr={sr_try} -> {label}")
                 return stream, label
             except Exception as e:
                 last_err = e
-                log_exception(f"open_stream(dev={device_index}, sr={sr_try})", e)
+                log_exception(f"open_input(dev={dev_idx}, sr={sr_try})", e)
 
-        # fallback to default
-        if device_index is not None:
-            log_debug(f"fallback to default device for mode={mode}")
-            return self._open_stream(None, mode)
+        if dev_idx is not None:
+            log_debug("fallback to default input device")
+            try:
+                blocksize = max(512, int(48000 * 0.05))
+                stream = sd.InputStream(
+                    samplerate=48000, channels=1, dtype="float32",
+                    device=None, blocksize=blocksize, callback=_cb,
+                )
+                stream.start()
+                self._active_input_sr = 48000
+                return stream, "Default (48000 Hz)"
+            except Exception as e:
+                last_err = e
+                log_exception("open_input_fallback", e)
+
         raise RuntimeError(f"باز کردن میکروفون ناموفق: {last_err}")
 
-    def _close_stream(self, stream):
+    def _close_input_stream(self):
         try:
-            if stream:
-                stream.stop()
-                stream.close()
+            if self.rec_stream:
+                self.rec_stream.stop()
+                self.rec_stream.close()
         except Exception:
             pass
+        self.rec_stream = None
 
-    def _close_all_streams(self):
-        self._close_stream(self._stream_shared)
-        self._close_stream(self._stream_tk)
-        self._close_stream(self._stream_fa)
-        self._stream_shared = None
-        self._stream_tk = None
-        self._stream_fa = None
-        self._active_mic_labels = {"tk_to_fa": "", "fa_to_tk": "", "shared": ""}
+    def toggle_live(self):
+        if self.live_active:
+            self.stop_live()
+            return
+        self.live_active = True
+        self._paused_for_tts = False
+        try:
+            self.rec_stream, self._active_mic_label = self._open_input_stream()
+            log_debug(f"live started: mic={self._active_mic_label}")
+            self._emit_live_state()
+        except Exception as e:
+            log_exception("toggle_live", e)
+            self.live_active = False
+            self.error_msg.emit(f"میکروفون باز نشد: {e}")
+            self._emit_live_state()
 
-    def _sync_streams(self):
-        tk_on = "tk_to_fa" in self.active_modes
-        fa_on = "fa_to_tk" in self.active_modes
+    def stop_live(self):
+        if self._is_speaking and len(self._utterance_frames) >= 7 and self.live_active:
+            with self._lock:
+                self._seg_queue.append((list(self._utterance_frames), self._active_input_sr))
+            self._seg_event.set()
+        self.live_active = False
+        self._utterance_frames = []
+        self._is_speaking = False
+        self._close_input_stream()
+        self._active_mic_label = ""
+        self._emit_live_state()
+        self.level_changed.emit(0)
 
-        if not tk_on and not fa_on:
-            self._close_all_streams()
+    def _segment_worker(self):
+        while True:
+            self._seg_event.wait()
+            self._seg_event.clear()
+            while True:
+                with self._lock:
+                    if not self._seg_queue:
+                        break
+                    item = self._seg_queue.pop(0)
+                try:
+                    self._process_segment(item)
+                except Exception as e:
+                    log_exception("segment_worker", e)
+                    self.error_msg.emit(str(e))
+
+    def _process_segment(self, item):
+        frames, native_sr = item
+        if not frames:
+            return
+        audio = np.concatenate(frames, axis=0).reshape(-1)
+        audio_16k = resample_audio(audio, int(native_sr), 16000)
+
+        try:
+            lang_kind, src_text, _ = auto_detect_and_transcribe(self.cfg, audio_16k)
+        except Exception as e:
+            log_exception("auto_detect", e)
+            self.error_msg.emit(f"تشخیص صدا: {e}")
             return
 
-        tk_dev = self._get_device_index("tk_to_fa")
-        fa_dev = self._get_device_index("fa_to_tk")
+        if lang_kind == "fa":
+            try:
+                tr_text = free_translate_text(self.cfg, src_text, "fa_to_tk")
+                self.fa_tk_line.emit({"source": src_text, "translated": tr_text, "engine": "AI Free"})
+                if tr_text.strip():
+                    self._speak_turkmen(tr_text)
+            except Exception as e:
+                log_exception("fa_to_tk", e)
+                self.error_msg.emit(str(e))
+        else:
+            try:
+                tr_text = free_translate_text(self.cfg, src_text, "tk_to_fa")
+                self.tk_sub.emit({"source": src_text, "translated": tr_text, "engine": "AI Free"})
+                if self.cfg.get("play_fa_tts", True) and tr_text.strip():
+                    self._speak_persian(tr_text)
+            except Exception as e:
+                log_exception("tk_to_fa", e)
+                self.error_msg.emit(str(e))
 
-        # Validate
+    def send_quick_text(self, text):
+        text = (text or "").strip()
+        if not text:
+            return
+
+        def _work():
+            try:
+                tk_text = free_translate_text(self.cfg, text, "fa_to_tk")
+                self.fa_tk_line.emit({"source": text, "translated": tk_text, "engine": "AI Free"})
+                self._speak_turkmen(tk_text)
+            except Exception as e:
+                log_exception("quick_text", e)
+                self.error_msg.emit(str(e))
+
+        threading.Thread(target=_work, daemon=True).start()
+
+    def replay_turkmen(self, text):
+        text = (text or "").strip()
+        if not text:
+            return
+        threading.Thread(target=self._speak_turkmen, args=(text,), daemon=True).start()
+
+    def _play_with_mute_guard(self, samples, sr):
+        duration = float(samples.size) / float(max(1, sr))
+        self._tts_mute_until = time.time() + duration + 0.4
+        dev_idx = self._output_device_index()
+        log_debug(f"playing TTS: duration={duration:.2f}s, out_device={dev_idx}")
+        self.player.play(samples, sr, device_index=dev_idx)
+        self._pre_roll.clear()
+        self._utterance_frames = []
+        self._is_speaking = False
+
+    def _speak_turkmen(self, text):
+        pause_mic = bool(self.cfg.get("pause_mic_during_tts", False))
+        if pause_mic:
+            self._paused_for_tts = True
+        try:
+            voice = (self.cfg.get("edge_voice") or "tr-TR-EmelNeural").strip()
+            rate = (self.cfg.get("tts_rate") or "+0%").strip()
+            phonetic = turkmen_to_natural_phonetics(text)
+            audio = edge_tts_to_audio(self.cfg, phonetic, voice, rate)
+            if audio is not None:
+                samples, sr = audio
+                self._play_with_mute_guard(samples, sr)
+                return
+            if pyttsx3 is not None:
+                engine = pyttsx3.init()
+                engine.setProperty("rate", 160)
+                engine.say(text)
+                engine.runAndWait()
+                engine.stop()
+                self._pre_roll.clear()
+                self._utterance_frames = []
+                self._is_speaking = False
+        finally:
+            if pause_mic:
+                time.sleep(0.15)
+                self._paused_for_tts = False
+
+    def _speak_persian(self, text):
+        pause_mic = bool(self.cfg.get("pause_mic_during_tts", False))
+        if pause_mic:
+            self._paused_for_tts = True
+        try:
+            rate = (self.cfg.get("tts_rate") or "+0%").strip()
+            for voice in PERSIAN_VOICES:
+                audio = edge_tts_to_audio(self.cfg, text, voice, rate)
+                if audio is not None:
+                    samples, sr = audio
+                    self._play_with_mute_guard(samples, sr)
+                    return
+            if pyttsx3 is not None:
+                engine = pyttsx3.init()
+                engine.setProperty("rate", 160)
+                engine.say(text)
+                engine.runAndWait()
+                engine.stop()
+                self._pre_roll.clear()
+                self._utterance_frames = []
+                self._is_speaking = False
+        finally:
+            if pause_mic:
+                time.sleep(0.15)
+                self._paused_for_tts = False
+
+    def test_connection(self):
+        import concurrent.futures
+        results = ["✅ موتور رایگان بدون کلید فعال است"]
+
+        def _audio():
+            try:
+                dev_idx = self._input_device_index()
+                in_name = get_device_name(dev_idx)
+                out_idx = self._output_device_index()
+                out_name = get_device_name(out_idx)
+                return f"✅ ورودی: {in_name} | خروجی TTS: {out_name}"
+            except Exception as e:
+                return f"❌ دستگاه صدا: {e}"
+
+        def _mic_live():
+            try:
+                dev_idx = self._input_device_index()
+                native_sr = get_device_samplerate(dev_idx)
+                seconds = 0.8
+                n = int(native_sr * seconds)
+                rec = sd.rec(n, samplerate=native_sr, channels=1, dtype="float32", device=dev_idx)
+                sd.wait()
+                rms = float(np.sqrt(np.mean(np.square(rec)) + 1e-12))
+                pct = min(100, int(rms * 900))
+                if pct > 0:
+                    return f"✅ میکروفون فعال است (سطح دریافتی: {pct}%)"
+                return "⚠️ میکروفون باز شد ولی صدا دریافت نشد (میکروفون یا VoiceMeeter را بررسی کن)"
+            except Exception as e:
+                return f"❌ تست میکروفون: {e}"
+
+        def _ai_translate():
+            try:
+                out = pollinations_translate(self.cfg, "سلام", "fa_to_tk")
+                return f"✅ هوش مصنوعی رایگان متصل است → {out[:40]}"
+            except Exception as e:
+                return f"❌ هوش مصنوعی رایگان: {e}"
+
+        def _mymemory():
+            try:
+                out = mymemory_translate(self.cfg, "سلام", "fa_to_tk")
+                return f"✅ MyMemory پشتیبان متصل است → {out[:40]}"
+            except Exception as e:
+                return f"❌ MyMemory: {e}"
+
+        def _speech():
+            try:
+                silence = np.zeros(8000, dtype=np.float32)
+                pcm16 = (silence * 32767.0).astype("<i2").tobytes()
+                url = (
+                    "https://www.google.com/speech-api/v2/recognize?client=chromium"
+                    f"&lang=fa-IR&key={GOOGLE_SPEECH_KEY}&output=json"
+                )
+                http_request(
+                    "POST", url, self.cfg, data=pcm16,
+                    headers={"Content-Type": "audio/l16; rate=16000; channels=1"},
+                    timeout=10,
+                )
+                return "✅ Google Speech (تشخیص صدا) متصل است"
+            except Exception as e:
+                return f"❌ Google Speech: {e}"
+
+        def _edge():
+            if edge_tts is None:
+                return "❌ edge-tts نصب نیست"
+            audio = edge_tts_to_audio(self.cfg, "Salam", "tr-TR-EmelNeural", "+0%")
+            if audio is not None:
+                return "✅ Edge TTS آماده است"
+            return "❌ Edge TTS وصل نشد"
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+            for f in [
+                ex.submit(fn)
+                for fn in (_audio, _mic_live, _ai_translate, _mymemory, _speech, _edge)
+            ]:
+                try:
+                    results.append(f.result(timeout=20))
+                except Exception as e:
+                    results.append(f"❌ خطا: {e}")
+        return "\n".join(results)
