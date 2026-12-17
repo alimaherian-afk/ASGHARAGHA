@@ -298,6 +298,7 @@ def free_transcribe(cfg: dict, wav_bytes: bytes, source_lang: str) -> str:
             f.write(wav_bytes)
 
         recognizer = sr.Recognizer()
+        recognizer.operation_timeout = 15
         with sr.AudioFile(tmp_wav) as source:
             audio = recognizer.record(source)
 
@@ -801,40 +802,62 @@ def start_fallback_server(engine: VoiceBridgeEngine, web_dir: Path) -> int:
     return port
 
 
+def _create_window(api: JsApi, index_file: Path):
+    window = webview.create_window(
+        APP_TITLE,
+        url=index_file.as_uri(),
+        js_api=api,
+        width=1080,
+        height=660,
+        min_size=(760, 480),
+        resizable=True,
+        maximizable=True,
+        minimizable=True,
+        background_color="#060a16",
+    )
+    window.events.closed += lambda: api.engine.stop_live()
+    return window
+
+
 def _run_app() -> int:
     log_debug("=" * 60)
-    log_debug(f"App starting • Python {sys.version.split()[0]}")
+    log_debug(f"App starting • Python {sys.version.split()[0]} • frozen={getattr(sys, 'frozen', False)}")
 
     engine = VoiceBridgeEngine()
     web_dir = find_web_dir()
 
     if web_dir is None:
-        show_error_dialog("VoiceBridge - فایل‌ها پیدا نشد", f"index.html پیدا نشد.\nلاگ: {DEBUG_LOG_PATH}")
+        show_error_dialog(
+            "VoiceBridge - فایل‌ها پیدا نشد",
+            f"فایل index.html پیدا نشد.\nلاگ: {DEBUG_LOG_PATH}",
+        )
         return 1
 
     index_file = web_dir / "index.html"
 
     if webview is not None:
+        api = JsApi(engine)
+
+        # تلاش ۱: WebView2 / EdgeChromium (پنجره‌ی مدرن ویندوز)
         try:
-            api = JsApi(engine)
-            window = webview.create_window(
-                APP_TITLE,
-                url=index_file.as_uri(),
-                js_api=api,
-                width=1080,
-                height=660,
-                min_size=(760, 480),
-                resizable=True,
-                maximizable=True,
-                minimizable=True,
-                background_color="#060a16",
-            )
-            window.events.closed += lambda: engine.stop_live()
+            _create_window(api, index_file)
+            log_debug("pywebview: starting with edgechromium...")
+            webview.start(gui="edgechromium", debug=False)
+            return 0
+        except Exception as e:
+            log_exception("pywebview_edgechromium", e)
+
+        # تلاش ۲: بک‌اند پیش‌فرض pywebview
+        try:
+            _create_window(api, index_file)
+            log_debug("pywebview: starting with default gui...")
             webview.start(debug=False)
             return 0
         except Exception as e:
-            log_exception("pywebview_start", e)
+            log_exception("pywebview_default", e)
 
+    # تلاش ۳: مرورگر سیستمی (فقط در صورت شکست کامل pywebview)
+    log_debug("falling back to browser HTTP server")
     try:
         port = start_fallback_server(engine, web_dir)
         url = f"http://127.0.0.1:{port}/index.html"
@@ -846,7 +869,10 @@ def _run_app() -> int:
         return 0
     except Exception as e:
         log_exception("fallback_server", e)
-        show_error_dialog("VoiceBridge - خطا", f"{e}\n\nلاگ: {DEBUG_LOG_PATH}")
+        show_error_dialog(
+            "VoiceBridge - خطا",
+            f"اجرای برنامه با خطا مواجه شد:\n{e}\n\nلاگ: {DEBUG_LOG_PATH}",
+        )
         return 1
 
 
@@ -858,7 +884,10 @@ def main():
         raise
     except Exception as e:
         log_exception("main", e)
-        show_error_dialog("VoiceBridge - خطای غیرمنتظره", f"{e}\n\nلاگ: {DEBUG_LOG_PATH}")
+        show_error_dialog(
+            "VoiceBridge - خطای غیرمنتظره",
+            f"{e}\n\nلاگ: {DEBUG_LOG_PATH}",
+        )
         sys.exit(1)
 
 
