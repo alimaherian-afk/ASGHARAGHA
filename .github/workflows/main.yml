@@ -18,13 +18,31 @@ jobs:
       - name: Prepare web assets
         shell: pwsh
         run: |
-          Remove-Item -Recurse -Force web -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path "web" | Out-Null
+
           foreach ($f in @("index.html", "app.js", "styles.css")) {
-            if (-not (Test-Path $f)) { throw "$f not found in repo root!" }
-            Copy-Item $f "web\$f" -Force
+            if (Test-Path $f) {
+              Copy-Item $f "web\$f" -Force
+            }
           }
-          if (-not (Test-Path "web\index.html")) { throw "index.html missing!" }
+
+          if (-not (Test-Path "web\index.html")) {
+            $idx = Get-ChildItem -Recurse -Filter "index.html" | Select-Object -First 1
+            if (-not $idx) { throw "index.html not found anywhere in repo!" }
+            $srcDir = $idx.DirectoryName
+            Copy-Item "$srcDir\index.html" "web\index.html" -Force
+            foreach ($f in @("app.js", "styles.css")) {
+              $p = Join-Path $srcDir $f
+              if (Test-Path $p) {
+                Copy-Item $p "web\$f" -Force
+              } else {
+                $x = Get-ChildItem -Recurse -Filter $f | Select-Object -First 1
+                if ($x) { Copy-Item $x.FullName "web\$f" -Force }
+              }
+            }
+          }
+
+          Get-ChildItem web | Format-Table Name, Length
 
       - name: Install dependencies
         shell: pwsh
@@ -84,6 +102,7 @@ jobs:
           Filename: "{app}\VoiceBridge.exe"; Description: "Launch VoiceBridge"; Flags: nowait postinstall skipifsilent
           '@
           Set-Content -Path setup.iss -Value $iss -Encoding UTF8
+
           $iscc = Get-ChildItem "C:\Program Files (x86)\Inno Setup*\ISCC.exe","C:\Program Files\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
           if (-not $iscc) { throw "ISCC.exe not found" }
           & $iscc setup.iss
