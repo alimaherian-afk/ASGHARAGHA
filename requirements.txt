@@ -4,3 +4,5 @@ numpy
 edge-tts
 pywebview
 pyttsx3
+freetrans-py
+vosk

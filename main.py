@@ -21,6 +21,7 @@ import urllib.request
 import uuid
 import wave
 import webbrowser
+import zipfile
 
 import numpy as np
 import sounddevice as sd
@@ -45,39 +46,32 @@ try:
 except Exception:
     sf = None
 
+try:
+    from freetrans import SyncTranslator as FreeTranslator
+    HAS_FREETRANS = True
+except Exception:
+    HAS_FREETRANS = False
+
+try:
+    import vosk
+    HAS_VOSK = True
+except Exception:
+    HAS_VOSK = False
+
 
 APP_TITLE = "VoiceBridge Studio Pro — مترجم هم‌زمان صوتی ترکمنی ↔ فارسی"
 CONFIG_PATH = Path.home() / ".voicebridge_studio_pro.json"
 DEBUG_LOG_PATH = Path.home() / ".voicebridge_studio_pro_debug.log"
 MAX_LOG_BYTES = 2 * 1024 * 1024
 MAX_HISTORY = 20
+VOSK_MODEL_DIR = Path.home() / ".voicebridge_vosk_models"
 
 try:
-    socket.setdefaulttimeout(12)
+    socket.setdefaulttimeout(15)
 except Exception:
     pass
 
-GROQ_MODELS = [
-    "openai/gpt-oss-120b",
-    "openai/gpt-oss-20b",
-    "llama-3.3-70b-versatile",
-    "llama-3.1-8b-instant",
-]
-
-DEPRECATED_GROQ_MODELS = {
-    "qwen/qwen3-32b",
-    "mixtral-8x7b-32768",
-    "gemma2-9b-it",
-    "llama3-70b-8192",
-    "llama3-8b-8192",
-}
-
-GEMINI_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-    "gemini-2.5-flash-lite",
-]
-
+# مدل‌های Gemini فقط برای TTS نگه داشته شدند (اختیاری)
 GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts"
 GEMINI_TTS_VOICES = ["Zephyr", "Sulafat", "Vindemiatrix", "Aoede", "Kore"]
 
@@ -86,6 +80,8 @@ EDGE_TTS_VOICES = [
     {"id": "tr-TR-AhmetNeural", "label": "Ahmet (مرد - طبیعی و رسا)"},
     {"id": "az-AZ-BanuNeural", "label": "Banu (زن - آذری/ترک)"},
     {"id": "az-AZ-BabekNeural", "label": "Babek (مرد - آذری/ترک)"},
+    {"id": "fa-IR-DilaraNeural", "label": "دلارا (زن - فارسی)"},
+    {"id": "fa-IR-FaridNeural", "label": "فرید (مرد - فارسی)"},
 ]
 
 BROWSER_USER_AGENT = (
@@ -97,7 +93,7 @@ BROWSER_USER_AGENT = (
 _SD_LOCK = threading.Lock()
 _HOSTAPI_CACHE: dict[int, str] = {}
 
-
+# ---------- Logging ----------
 def log_debug(msg: str) -> None:
     try:
         line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n"
@@ -172,12 +168,10 @@ def find_web_dir() -> Path | None:
     return None
 
 
+# ---------- Config ----------
 def load_config() -> dict:
     defaults = {
-        "provider_mode": "hybrid_groq_first",
-        "groq_api_key": "",
-        "groq_model": GROQ_MODELS[0],
-        "groq_whisper_model": "whisper-large-v3-turbo",
+        "provider_mode": "free_ai",
         "api_key": "",
         "model": "gemini-2.5-flash",
         "tts_mode": "edge_first",
@@ -195,6 +189,8 @@ def load_config() -> dict:
         "silence_hang": 1.35,
         "max_utterance_sec": 18.0,
         "pause_mic_during_tts": False,
+        "vosk_model_fa": "",
+        "vosk_model_tr": "",
     }
     if CONFIG_PATH.exists():
         try:
@@ -203,15 +199,6 @@ def load_config() -> dict:
                 defaults.update(data)
         except Exception as e:
             log_exception("load_config", e)
-
-    gm = str(defaults.get("groq_model") or "").strip()
-    if not gm or gm in DEPRECATED_GROQ_MODELS:
-        defaults["groq_model"] = GROQ_MODELS[0]
-
-    wm = str(defaults.get("groq_whisper_model") or "").strip()
-    if not wm or "distil" in wm.lower():
-        defaults["groq_whisper_model"] = "whisper-large-v3-turbo"
-
     return defaults
 
 
@@ -224,6 +211,7 @@ def save_config(cfg: dict) -> None:
         log_exception("save_config", e)
 
 
+# ---------- Audio Devices ----------
 def _hostapi_name(idx) -> str:
     if not isinstance(idx, int) or idx < 0:
         return ""
@@ -266,6 +254,7 @@ def parse_device_index(label: str):
         return None
 
 
+# ---------- Network ----------
 def _has_socks_proxy() -> bool:
     try:
         proxies = urllib.request.getproxies()
@@ -396,6 +385,128 @@ def numpy_to_wav_bytes(audio: np.ndarray, sample_rate: int) -> bytes:
     return buf.getvalue()
 
 
+# ---------- FREE AI TRANSLATION (No API Key) ----------
+def translate_text_free(text: str, direction: str) -> str:
+    """
+    ترجمه رایگان و بدون کلید API.
+    direction: "tk_to_fa" یا "fa_to_tk"
+    """
+    if direction == "tk_to_fa":
+        target_lang = "fa"
+        source_lang = "tk"
+    else:
+        target_lang = "tk"
+        source_lang = "fa"
+
+    # --- تلاش ۱: freetrans (Google Translate رایگان) ---
+    if HAS_FREETRANS:
+        try:
+            with FreeTranslator() as translator:
+                result = translator.translate(text, dest=target_lang)
+                if result and getattr(result, "text", None):
+                    return result.text
+        except Exception as e:
+            log_exception("freetrans", e)
+
+    # --- تلاش ۲: MyMemory (رایگان، بدون کلید) ---
+    try:
+        params = urllib.parse.urlencode({
+            "q": text,
+            "langpair": f"{source_lang}|{target_lang}",
+        })
+        url = f"https://api.mymemory.translated.net/get?{params}"
+        _, data = http_json_request("GET", url, {}, timeout=15)
+        translated = (data.get("responseData") or {}).get("translatedText")
+        if translated:
+            return translated
+    except Exception as e:
+        log_exception("mymemory", e)
+
+    # --- تلاش ۳: Google Translate (غیررسمی) ---
+    try:
+        params = urllib.parse.urlencode({
+            "client": "gtx",
+            "sl": source_lang,
+            "tl": target_lang,
+            "dt": "t",
+            "q": text,
+        })
+        url = f"https://translate.googleapis.com/translate_a/single?{params}"
+        _, data = http_json_request("GET", url, {}, timeout=15)
+        # پاسخ یک لیست تودرتو است
+        if isinstance(data, list) and data and isinstance(data[0], list):
+            translated = "".join(part[0] for part in data[0] if isinstance(part, list) and part)
+            if translated:
+                return translated
+    except Exception as e:
+        log_exception("google_unofficial", e)
+
+    raise RuntimeError("همه‌ی موتورهای ترجمه‌ی رایگان در دسترس نیستند. لطفاً اتصال اینترنت را بررسی کنید.")
+
+
+# ---------- VOSK OFFLINE SPEECH RECOGNITION ----------
+def _ensure_vosk_model(lang: str) -> str | None:
+    """
+    مدل Vosk را دانلود/بررسی می‌کند.
+    lang: "fa" یا "tr"
+    """
+    if not HAS_VOSK:
+        return None
+    VOSK_MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    model_dir = VOSK_MODEL_DIR / f"vosk-model-small-{lang}"
+    if model_dir.exists() and any(model_dir.iterdir()):
+        return str(model_dir)
+
+    # مدل‌های کوچک Vosk
+    model_urls = {
+        "fa": "https://alphacephei.com/vosk/models/vosk-model-small-fa-0.5.zip",
+        "tr": "https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip",
+    }
+    url = model_urls.get(lang)
+    if not url:
+        return None
+
+    try:
+        log_debug(f"Downloading Vosk model for {lang} from {url}")
+        tmp_zip = VOSK_MODEL_DIR / f"vosk_{lang}.zip"
+        urllib.request.urlretrieve(url, tmp_zip)
+        with zipfile.ZipFile(tmp_zip, "r") as zf:
+            zf.extractall(VOSK_MODEL_DIR)
+        tmp_zip.unlink(missing_ok=True)
+        if model_dir.exists():
+            return str(model_dir)
+    except Exception as e:
+        log_exception(f"vosk_download_{lang}", e)
+    return None
+
+
+def vosk_transcribe(wav_bytes: bytes, lang: str) -> str:
+    """
+    تشخیص گفتار آفلاین با Vosk.
+    lang: "fa" یا "tr"
+    """
+    if not HAS_VOSK:
+        raise RuntimeError("Vosk نصب نیست. لطفاً requirements.txt را به‌روزرسانی کنید.")
+
+    model_path = _ensure_vosk_model(lang)
+    if not model_path:
+        raise RuntimeError(f"مدل Vosk برای زبان {lang} پیدا نشد یا دانلود نشد.")
+
+    try:
+        model = vosk.Model(model_path)
+        rec = vosk.KaldiRecognizer(model, 16000)
+        rec.AcceptWaveform(wav_bytes)
+        result = json.loads(rec.FinalResult())
+        text = (result.get("text") or "").strip()
+        if text:
+            return text
+        raise RuntimeError("متنی تشخیص داده نشد.")
+    except Exception as e:
+        log_exception(f"vosk_transcribe_{lang}", e)
+        raise RuntimeError(f"خطا در تشخیص گفتار آفلاین: {e}") from e
+
+
+# ---------- TTS ----------
 def turkmen_to_natural_phonetics(text: str) -> str:
     out = []
     for ch in text:
@@ -428,194 +539,15 @@ def turkmen_to_natural_phonetics(text: str) -> str:
     return "".join(out)
 
 
-def groq_transcribe(cfg: dict, wav_bytes: bytes, source_lang: str) -> str:
-    api_key = (cfg.get("groq_api_key") or "").strip()
-    if not api_key:
-        raise RuntimeError("کلید Groq API وارد نشده است.")
-    whisper_model = (cfg.get("groq_whisper_model") or "whisper-large-v3-turbo").strip()
-
-    fields = {
-        "model": whisper_model,
-        "temperature": "0",
-        "response_format": "json",
-    }
-    if source_lang == "fa":
-        fields["language"] = "fa"
-        fields["prompt"] = "مکالمه روزمره به زبان فارسی محاوره‌ای."
-    else:
-        fields["prompt"] = "Türkmençe gepleşik, gündelik gürrüňdeşlik. ä, ö, ü, ý, ž, ş, ç, ň."
-
-    body, content_type = encode_multipart_form(
-        fields=fields,
-        files={"file": ("speech.wav", wav_bytes, "audio/wav")},
-    )
-    url = "https://api.groq.com/openai/v1/audio/transcriptions"
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": content_type,
-    }
-    _, data = http_request("POST", url, cfg, data=body, headers=headers, timeout=30)
-    text = (data.get("text") or "").strip()
-    if not text:
-        raise RuntimeError("متنی از صدا تشخیص داده نشد.")
-    return text
-
-
-def groq_translate_text(cfg: dict, text: str, direction: str, history: list[str]) -> str:
-    api_key = (cfg.get("groq_api_key") or "").strip()
-    if not api_key:
-        raise RuntimeError("کلید Groq API وارد نشده است.")
-
-    primary_model = (cfg.get("groq_model") or GROQ_MODELS[0]).strip()
-    if primary_model in DEPRECATED_GROQ_MODELS:
-        primary_model = GROQ_MODELS[0]
-
-    fallback_chain = [primary_model] + [m for m in GROQ_MODELS if m != primary_model]
-
-    ctx_block = ""
-    if history:
-        ctx_block = "Recent conversation context (for continuity only):\n" + "\n".join(history[-4:]) + "\n\n"
-
-    if direction == "tk_to_fa":
-        system_msg = (
-            "You are a warm, emotionally expressive simultaneous interpreter from Turkmen to natural spoken Persian. "
-            "Translate the user's Turkmen utterance into fluent, everyday conversational Persian that preserves emotion, "
-            "tone, and warmth. Output ONLY the Persian translation without quotes, notes, or thinking tags."
-        )
-    else:
-        system_msg = (
-            "You are a warm, emotionally expressive simultaneous interpreter from Persian to natural spoken Turkmen. "
-            "Translate the user's Persian utterance into natural, everyday Turkmen using standard Latin Turkmen orthography "
-            "(ä, ö, ü, ý, ž, ş, ç, ň). Preserve emotion, politeness, and conversational warmth. "
-            "Output ONLY the Turkmen translation without quotes, notes, or thinking tags."
-        )
-
-    user_msg = f"{ctx_block}Utterance to translate:\n{text}"
-
-    last_err = None
-    for model in fallback_chain:
-        payload = {
-            "model": model,
-            "messages": [
-                {"role": "system", "content": system_msg},
-                {"role": "user", "content": user_msg},
-            ],
-            "temperature": 0.25,
-            "max_tokens": 1024,
-        }
-        try:
-            _, data = http_json_request(
-                "POST",
-                "https://api.groq.com/openai/v1/chat/completions",
-                cfg,
-                payload=payload,
-                extra_headers={"Authorization": f"Bearer {api_key}"},
-                timeout=30,
-            )
-            choices = data.get("choices") or []
-            if not choices:
-                raise RuntimeError("پاسخ خالی از Groq.")
-            out = ((choices[0].get("message") or {}).get("content") or "").strip()
-            if "</think>" in out:
-                out = out.split("</think>", 1)[1].strip()
-            if out:
-                return out
-        except RuntimeError as e:
-            last_err = e
-            msg = str(e)
-            low = msg.lower()
-            if "403" in low:
-                raise
-            if any(k in low for k in ("429", "rate", "404", "400", "decommission", "model", "access denied")):
-                log_debug(f"Groq model {model} failed ({msg}), trying next fallback...")
-                continue
-            raise
-    raise last_err or RuntimeError("خطا در ترجمه با Groq.")
-
-
-def fetch_gemini_models(cfg: dict) -> list[str]:
-    api_key = (cfg.get("api_key") or "").strip()
-    if not api_key:
-        raise RuntimeError("ابتدا کلید Gemini API را وارد کن.")
-    q = urllib.parse.urlencode({"key": api_key})
-    models = []
-    for api_ver in ("v1beta", "v1"):
-        url = f"https://generativelanguage.googleapis.com/{api_ver}/models?{q}"
-        try:
-            _, data = http_json_request("GET", url, cfg, timeout=12)
-            for m in data.get("models", []):
-                methods = m.get("supportedGenerationMethods") or []
-                if "generateContent" in methods:
-                    name = str(m.get("name", "")).replace("models/", "").strip()
-                    if name and name not in models:
-                        models.append(name)
-        except Exception:
-            continue
-    if not models:
-        raise RuntimeError("مدلی با قابلیت generateContent پیدا نشد؛ کلید یا VPN را بررسی کن.")
-    preferred = [m for m in GEMINI_MODELS if m in models]
-    rest = [m for m in models if m not in preferred]
-    return preferred + rest
-
-
-def gemini_generate(cfg: dict, prompt: str, wav_bytes: bytes | None = None) -> str:
-    api_key = (cfg.get("api_key") or "").strip()
-    if not api_key:
-        raise RuntimeError("کلید Gemini API تنظیم نشده است.")
-
-    model = (cfg.get("model") or "gemini-2.5-flash").strip()
-    if model.startswith("models/"):
-        model = model.split("/", 1)[1]
-
-    parts = [{"text": prompt}]
-    if wav_bytes:
-        parts.append({
-            "inline_data": {
-                "mime_type": "audio/wav",
-                "data": base64.b64encode(wav_bytes).decode("ascii"),
-            }
-        })
-
-    payload = {
-        "contents": [{"role": "user", "parts": parts}],
-        "generationConfig": {
-            "temperature": 0.25,
-            "maxOutputTokens": 1024,
-        },
-    }
-
-    q = urllib.parse.urlencode({"key": api_key})
-    last_err = None
-    for api_ver in ("v1beta", "v1"):
-        url = f"https://generativelanguage.googleapis.com/{api_ver}/models/{urllib.parse.quote(model)}:generateContent?{q}"
-        try:
-            _, data = http_json_request("POST", url, cfg, payload=payload, timeout=35)
-            candidates = data.get("candidates") or []
-            if not candidates:
-                raise RuntimeError("پاسخ خالی از Gemini دریافت شد.")
-            c_parts = (candidates[0].get("content") or {}).get("parts") or []
-            texts = [p.get("text", "") for p in c_parts if isinstance(p, dict) and p.get("text")]
-            out = "\n".join(texts).strip()
-            if not out:
-                raise RuntimeError("متن ترجمه در پاسخ یافت نشد.")
-            return out
-        except RuntimeError as e:
-            last_err = e
-            if "404" in str(e) and api_ver == "v1beta":
-                continue
-            raise
-    raise last_err or RuntimeError("خطا در ارتباط با Gemini.")
-
-
 def gemini_tts_pcm(cfg: dict, turkmen_text: str) -> tuple[np.ndarray, int]:
     api_key = (cfg.get("api_key") or "").strip()
     if not api_key:
-        raise RuntimeError("کلید Gemini API تنظیم نشده است.")
+        raise RuntimeError("کلید Gemini API برای TTS تنظیم نشده است.")
 
     voice_name = (cfg.get("tts_voice") or "Zephyr").strip()
     tts_prompt = (
-        "Read the following Turkmen sentence naturally, clearly, and warmly with authentic "
-        "Turkmen pronunciation and human emotion. Output speech only:\n"
+        "Read the following text naturally, clearly, and warmly with human emotion. "
+        "Output speech only:\n"
         f"{turkmen_text}"
     )
 
@@ -736,8 +668,8 @@ class VoiceBridgeEngine:
             "cfg": self.cfg,
             "inputs": inputs,
             "outputs": outputs,
-            "groq_models": GROQ_MODELS,
-            "gemini_models": GEMINI_MODELS,
+            "groq_models": ["free_ai"],
+            "gemini_models": ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"],
             "edge_voices": EDGE_TTS_VOICES,
             "gemini_voices": GEMINI_TTS_VOICES,
             "live_mode": self.live_mode,
@@ -747,9 +679,6 @@ class VoiceBridgeEngine:
         for k, v in new_cfg.items():
             if k in self.cfg:
                 self.cfg[k] = v
-        gm = str(self.cfg.get("groq_model") or "").strip()
-        if gm in DEPRECATED_GROQ_MODELS or not gm:
-            self.cfg["groq_model"] = GROQ_MODELS[0]
         try:
             self.cfg["silence_hang"] = max(0.5, min(3.0, float(self.cfg.get("silence_hang", 1.35))))
         except Exception:
@@ -759,7 +688,7 @@ class VoiceBridgeEngine:
         except Exception:
             self.cfg["max_utterance_sec"] = 18.0
         save_config(self.cfg)
-        self.emit("status", {"text": "✓ تنظیمات ذخیره شد", "engine": self.cfg.get("provider_mode")})
+        self.emit("status", {"text": "✓ تنظیمات ذخیره شد", "engine": "free_ai"})
         return {"ok": True, "cfg": self.cfg}
 
     def _open_input_stream(self, mode: str):
@@ -900,55 +829,6 @@ class VoiceBridgeEngine:
         self.emit("level", 0)
         return {"ok": True, "mode": None}
 
-    def _translate_audio_with_fallback(self, mode: str, wav_bytes: bytes) -> tuple[str, str, str]:
-        provider_mode = self.cfg.get("provider_mode", "hybrid_groq_first")
-        has_groq = bool((self.cfg.get("groq_api_key") or "").strip())
-        has_gemini = bool((self.cfg.get("api_key") or "").strip())
-
-        def _run_groq():
-            src_lang = "tk" if mode == "tk_to_fa" else "fa"
-            src_text = groq_transcribe(self.cfg, wav_bytes, src_lang)
-            hist = self._history_tk_fa if mode == "tk_to_fa" else self._history_fa_tk
-            tr_text = groq_translate_text(self.cfg, src_text, mode, hist)
-            hist.append(f"{src_text} -> {tr_text}")
-            if len(hist) > MAX_HISTORY:
-                del hist[:-MAX_HISTORY]
-            return src_text, tr_text, "Groq"
-
-        def _run_gemini():
-            if mode == "tk_to_fa":
-                prompt = (
-                    "Listen to this Turkmen speech and translate it directly into natural, warm, "
-                    "conversational Persian. Output ONLY the Persian translation without any extra words."
-                )
-            else:
-                prompt = (
-                    "Listen to this Persian speech and translate it directly into natural, warm, everyday Turkmen "
-                    "(using standard Latin Turkmen orthography: ä, ö, ü, ý, ž, ş, ç, ň). "
-                    "Output ONLY the Turkmen translation without any explanation."
-                )
-            tr_text = gemini_generate(self.cfg, prompt, wav_bytes=wav_bytes)
-            return "", tr_text, "Gemini"
-
-        if provider_mode == "groq_only":
-            return _run_groq()
-        if provider_mode == "gemini_only":
-            return _run_gemini()
-
-        if has_groq:
-            try:
-                return _run_groq()
-            except Exception as e:
-                log_exception("groq_primary_failed", e)
-                if has_gemini:
-                    self.emit("status", {"text": "سوییچ خودکار روی Gemini...", "engine": "Gemini"})
-                    return _run_gemini()
-                raise
-        elif has_gemini:
-            return _run_gemini()
-        else:
-            raise RuntimeError("لطفاً در تنظیمات حداقل یک کلید Groq API یا Gemini API وارد کنید.")
-
     def _segment_worker(self):
         while True:
             try:
@@ -960,19 +840,25 @@ class VoiceBridgeEngine:
                     continue
                 audio = np.concatenate(frames, axis=0).reshape(-1)
                 wav_bytes = numpy_to_wav_bytes(audio, sr)
-                src_text, tr_text, engine_used = self._translate_audio_with_fallback(mode, wav_bytes)
+
+                # --- تشخیص گفتار آفلاین با Vosk ---
+                vosk_lang = "fa" if mode == "fa_to_tk" else "tr"
+                src_text = vosk_transcribe(wav_bytes, vosk_lang)
+
+                # --- ترجمه رایگان و بدون کلید ---
+                tr_text = translate_text_free(src_text, mode)
 
                 if mode == "tk_to_fa":
                     self.emit("tk_sub", {
                         "source": src_text,
                         "translated": tr_text,
-                        "engine": engine_used,
+                        "engine": "FreeAI",
                     })
                 else:
                     self.emit("fa_tk_line", {
                         "source": src_text,
                         "translated": tr_text,
-                        "engine": engine_used,
+                        "engine": "FreeAI",
                     })
                     self._speak_turkmen(tr_text, mode="fa_to_tk")
             except Exception as e:
@@ -991,41 +877,9 @@ class VoiceBridgeEngine:
 
         def _worker():
             try:
-                provider_mode = self.cfg.get("provider_mode", "hybrid_groq_first")
-                has_groq = bool((self.cfg.get("groq_api_key") or "").strip())
-                has_gemini = bool((self.cfg.get("api_key") or "").strip())
-
-                if provider_mode != "gemini_only" and has_groq:
-                    try:
-                        tk_text = groq_translate_text(self.cfg, text, "fa_to_tk", self._history_fa_tk)
-                        self._history_fa_tk.append(f"{text} -> {tk_text}")
-                        if len(self._history_fa_tk) > MAX_HISTORY:
-                            del self._history_fa_tk[:-MAX_HISTORY]
-                        engine = "Groq"
-                    except Exception as e:
-                        if has_gemini and provider_mode != "groq_only":
-                            tk_text = gemini_generate(
-                                self.cfg,
-                                "Translate this Persian sentence into natural everyday Turkmen "
-                                "(Latin Turkmen script: ä, ö, ü, ý, ž, ş, ç, ň). Output ONLY the Turkmen text:\n"
-                                f"{text}",
-                            )
-                            engine = "Gemini"
-                        else:
-                            raise e
-                elif has_gemini:
-                    tk_text = gemini_generate(
-                        self.cfg,
-                        "Translate this Persian sentence into natural everyday Turkmen "
-                        "(Latin Turkmen script: ä, ö, ü, ý, ž, ş, ç, ň). Output ONLY the Turkmen text:\n"
-                        f"{text}",
-                    )
-                    engine = "Gemini"
-                else:
-                    raise RuntimeError("کلید Groq یا Gemini در تنظیمات وارد نشده است.")
-
-                self.emit("fa_tk_line", {"source": text, "translated": tk_text, "engine": engine})
-                self._speak_turkmen(tk_text, mode="fa_to_tk")
+                tr_text = translate_text_free(text, "fa_to_tk")
+                self.emit("fa_tk_line", {"source": text, "translated": tr_text, "engine": "FreeAI"})
+                self._speak_turkmen(tr_text, mode="fa_to_tk")
             except Exception as e:
                 log_exception("send_quick_text", e)
                 self.emit("error", str(e))
@@ -1108,82 +962,42 @@ class VoiceBridgeEngine:
 
     def test_connection(self) -> dict:
         results = []
-        groq_key = (self.cfg.get("groq_api_key") or "").strip()
-        gem_key = (self.cfg.get("api_key") or "").strip()
-        cfg_snapshot = dict(self.cfg)
+        # تست freetrans
+        if HAS_FREETRANS:
+            try:
+                with FreeTranslator() as translator:
+                    res = translator.translate("سلام", dest="fa")
+                    if res and getattr(res, "text", None):
+                        results.append("✅ freetrans (Google Translate رایگان) متصل است")
+                    else:
+                        results.append("⚠️ freetrans پاسخ خالی داد")
+            except Exception as e:
+                results.append(f"❌ freetrans: {e}")
+        else:
+            results.append("⚠️ freetrans نصب نیست")
 
-        def _check_groq():
-            _, data = http_json_request(
-                "GET",
-                "https://api.groq.com/openai/v1/models",
-                cfg_snapshot,
-                extra_headers={"Authorization": f"Bearer {groq_key}"},
-                timeout=8,
-            )
-            return len(data.get("data") or [])
-
-        def _check_gemini():
-            q = urllib.parse.urlencode({"key": gem_key})
-            url = f"https://generativelanguage.googleapis.com/v1beta/models?{q}"
-            _, data = http_json_request("GET", url, cfg_snapshot, timeout=8)
-            return len(data.get("models") or [])
-
-        ex = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+        # تست MyMemory
         try:
-            futures = {}
-            if groq_key:
-                futures["groq"] = ex.submit(_check_groq)
-            if gem_key:
-                futures["gemini"] = ex.submit(_check_gemini)
-
-            done = set()
-            if futures:
-                done, _ = concurrent.futures.wait(
-                    list(futures.values()),
-                    timeout=12,
-                    return_when=concurrent.futures.ALL_COMPLETED,
-                )
-
-            if "groq" in futures:
-                f = futures["groq"]
-                if f in done:
-                    try:
-                        cnt = f.result()
-                        results.append(f"✅ Groq متصل است ({cnt} مدل آماده)")
-                    except Exception as e:
-                        msg = str(e)
-                        if "403" in msg:
-                            results.append("❌ Groq: HTTP 403 (IP/VPN مسدود شده — سرور VPN را عوض کن یا از Gemini استفاده کن)")
-                        else:
-                            results.append(f"❌ خطای Groq: {msg}")
-                else:
-                    results.append("❌ Groq: تایم‌اوت شد (اتصال / VPN / پروکسی را بررسی کنید)")
+            params = urllib.parse.urlencode({"q": "hello", "langpair": "en|fa"})
+            url = f"https://api.mymemory.translated.net/get?{params}"
+            _, data = http_json_request("GET", url, {}, timeout=10)
+            if (data.get("responseData") or {}).get("translatedText"):
+                results.append("✅ MyMemory (رایگان) متصل است")
             else:
-                results.append("⚠️ کلید Groq وارد نشده است")
+                results.append("⚠️ MyMemory پاسخ خالی داد")
+        except Exception as e:
+            results.append(f"❌ MyMemory: {e}")
 
-            if "gemini" in futures:
-                f = futures["gemini"]
-                if f in done:
-                    try:
-                        cnt = f.result()
-                        results.append(f"✅ Gemini متصل است ({cnt} مدل)")
-                    except Exception as e:
-                        results.append(f"❌ خطای Gemini: {e}")
-                else:
-                    results.append("❌ Gemini: تایم‌اوت شد (اتصال / VPN / پروکسی را بررسی کنید)")
-            else:
-                results.append("ℹ️ کلید Gemini وارد نشده (اختیاری)")
-        finally:
-            ex.shutdown(wait=False)
+        # تست Vosk
+        if HAS_VOSK:
+            results.append("✅ Vosk (تشخیص گفتار آفلاین) نصب است")
+        else:
+            results.append("⚠️ Vosk نصب نیست (تشخیص گفتار آفلاین کار نمی‌کند)")
 
         return {"ok": True, "message": "\n".join(results)}
 
     def fetch_gemini_models_list(self) -> dict:
-        try:
-            models = fetch_gemini_models(self.cfg)
-            return {"ok": True, "models": models}
-        except Exception as e:
-            return {"ok": False, "error": str(e)}
+        return {"ok": True, "models": ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]}
 
     def refresh_devices(self) -> dict:
         inputs, outputs = list_audio_devices()
