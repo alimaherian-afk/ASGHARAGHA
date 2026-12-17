@@ -1,142 +1,339 @@
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
-<meta charset="UTF-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>VoiceBridge Studio Pro</title>
-<link rel="stylesheet" href="styles.css"/>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoiceBridge Studio Pro</title>
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-<div class="bg-orb orb-1"></div>
-<div class="bg-orb orb-2"></div>
-<div class="bg-grid"></div>
-<div class="app-shell">
-  <header class="glass-card header">
-    <div class="brand">
-      <div class="logo-3d"><div class="logo-core"></div></div>
-      <div>
-        <h1>VoiceBridge <span class="pro-tag">STUDIO 3D PRO</span></h1>
-        <p class="subtitle">مترجم هم‌زمان صوتی ترکمنی ↔ فارسی • هوش مصنوعی رایگان و گوینده انسانی آهنگین</p>
-      </div>
-    </div>
-    <div class="header-actions">
-      <div id="statusBadge" class="status-pill">
-        <span class="pulse-dot"></span>
-        <span id="statusText">آماده به کار • F4 ترکمنی / F5 فارسی</span>
-      </div>
-      <nav class="tabs">
-        <button type="button" class="tab-btn active" data-tab="room">🎙️ اتاق مکالمه</button>
-        <button type="button" class="tab-btn" data-tab="settings">⚙️ تنظیمات</button>
-        <button type="button" class="tab-btn" data-tab="help">📘 راهنما</button>
-      </nav>
-    </div>
-  </header>
+  <div class="bg-glow"></div>
 
-  <div class="dedication-banner">✨ سلام فرشته جان، این اپلیکیشن با عشق تقدیم به تو؛ امیدوارم همیشه بدرخشی و موفق باشی ✨</div>
-
-  <section class="glass-card visualizer-bar">
-    <div class="viz-meta">
-      <div class="viz-left">
-        <span class="viz-3d-chip">🎚️ نوار صدای 3D</span>
-        <span id="vizModeBadge" class="viz-mode-badge">—</span>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="panel header">
+      <div class="brand">
+        <div class="logo-3d"><div class="logo-core"></div></div>
+        <div>
+          <h1>VoiceBridge <span class="pro-tag">STUDIO PRO</span></h1>
+          <p class="subtitle">مترجم هم‌زمان صوتی ترکمنی ↔ فارسی • صدای پیش‌فرض ویندوز</p>
+        </div>
       </div>
-      <span id="vizPercent" class="viz-percent">0%</span>
-    </div>
-    <div class="viz-3d-stage">
-      <canvas id="waveCanvas"></canvas>
-      <div class="viz-floor"></div>
-    </div>
-  </section>
 
-  <main id="tab-room" class="tab-panel active">
-    <div class="room-grid">
-      <section class="glass-card stream-card card-tk">
-        <div class="card-header">
-          <div class="card-title"><span class="badge badge-cyan">۱</span><h2>شنیدن ترکمنی ⟵ زیرنویس فوری فارسی</h2></div>
-          <div class="card-controls">
-            <button id="btnLiveTk" type="button" class="btn btn-cyan">🎧 شروع شنیدن (F4)</button>
-            <button id="btnClearTk" type="button" class="btn btn-ghost">پاک کردن</button>
+      <div class="header-actions">
+        <div id="statusBadge" class="status-pill">
+          <span class="pulse-dot"></span>
+          <span id="statusText">آماده • F4 ترکمنی / F5 فارسی</span>
+        </div>
+        <nav class="tabs">
+          <button class="tab-btn active" data-tab="room">🎙️ اتاق مکالمه</button>
+          <button class="tab-btn" data-tab="settings">⚙️ تنظیمات</button>
+          <button class="tab-btn" data-tab="help">📘 راهنما و ساند ویندوز</button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Dedication -->
+    <div class="dedication-banner">
+      ✨ سلام فرشته جان، این اپلیکیشن با عشق تقدیم به تو؛ امیدوارم همیشه بدرخشی و موفق باشی ✨
+    </div>
+
+    <!-- 3D Visualizer -->
+    <section class="panel visualizer-bar">
+      <div class="viz-meta">
+        <div class="viz-left">
+          <span class="viz-3d-chip">🎚️ نوار صدای 3D</span>
+          <span id="vizModeBadge" class="viz-mode-badge">حالت آماده</span>
+        </div>
+        <span id="vizPercent" class="viz-percent">0%</span>
+      </div>
+      <div class="viz-3d-stage">
+        <canvas id="waveCanvas"></canvas>
+        <div class="viz-floor"></div>
+      </div>
+    </section>
+
+    <!-- Tab: Conversation Room -->
+    <main id="tab-room" class="tab-panel active">
+      <div class="room-grid">
+        <section class="panel stream-card card-tk">
+          <div class="card-header">
+            <div class="card-title">
+              <span class="badge badge-cyan">۱</span>
+              <h2>شنیدن ترکمنی ⟵ زیرنویس و صدای فارسی</h2>
+            </div>
+            <div class="card-controls">
+              <button id="btnLiveTk" class="btn btn-cyan">🎧 شروع شنیدن (F4)</button>
+              <button id="btnClearTk" class="btn btn-ghost">پاک کردن</button>
+            </div>
+          </div>
+          <div id="tkFeed" class="chat-feed">
+            <div class="empty-hint">دکمه F4 را بزنید؛ صحبت ترکمن از میکروفون پیش‌فرض ویندوز شنیده می‌شود، متن فارسی می‌آید و در صورت امکان صدای فارسی هم پخش می‌شود...</div>
+          </div>
+        </section>
+
+        <section class="panel stream-card card-fa">
+          <div class="card-header">
+            <div class="card-title">
+              <span class="badge badge-purple">۲</span>
+              <h2>صحبت فارسی شما ⟵ ترجمه و پخش ترکمنی</h2>
+            </div>
+            <div class="card-controls">
+              <button id="btnLiveFa" class="btn btn-purple">🎤 شروع صحبت فارسی (F5)</button>
+              <button id="btnClearFa" class="btn btn-ghost">پاک کردن</button>
+            </div>
+          </div>
+          <div id="faFeed" class="chat-feed">
+            <div class="empty-hint">دکمه F5 را بزنید و فارسی صحبت کنید؛ ترجمه ترکمنی هم نوشته می‌شود و هم با صدای طبیعی از خروجی پیش‌فرض ویندوز پخش می‌شود...</div>
+          </div>
+          <form id="quickForm" class="quick-bar">
+            <input id="quickInput" type="text" placeholder="پیام فارسی فوری بنویسید و Enter بزنید تا ترکمنی پخش شود..." />
+            <button type="submit" class="btn btn-green">ارسال و پخش 🔊</button>
+          </form>
+        </section>
+      </div>
+    </main>
+
+    <!-- Tab: Settings -->
+    <main id="tab-settings" class="tab-panel">
+      <div class="panel settings-card">
+        <div class="settings-grid">
+          <!-- AI Engine -->
+          <div class="setting-group">
+            <h3>🧠 موتور هوش مصنوعی و ترجمه</h3>
+            <label>
+              <span>حالت انتخاب موتور</span>
+              <select id="cfgProviderMode">
+                <option value="hybrid_groq_first">خودکار (اول Groq + پشتیبان Gemini)</option>
+                <option value="groq_only">فقط Groq</option>
+                <option value="gemini_only">فقط Gemini</option>
+              </select>
+            </label>
+            <label>
+              <span>کلید Groq API (رایگان از console.groq.com)</span>
+              <input id="cfgGroqKey" type="password" placeholder="gsk_..." />
+            </label>
+            <label>
+              <span>مدل ترجمه Groq</span>
+              <select id="cfgGroqModel"></select>
+            </label>
+            <label>
+              <span>کلید Gemini API (اختیاری / پشتیبان)</span>
+              <input id="cfgGeminiKey" type="password" placeholder="AIza..." />
+            </label>
+            <div class="inline-row">
+              <label class="grow">
+                <span>مدل Gemini</span>
+                <select id="cfgGeminiModel"></select>
+              </label>
+              <button id="btnFetchModels" type="button" class="btn btn-blue">دریافت مدل‌ها</button>
+            </div>
+          </div>
+
+          <!-- Voice & Network -->
+          <div class="setting-group">
+            <h3>🔊 گوینده طبیعی و تنظیمات شبکه</h3>
+            <label>
+              <span>موتور گوینده (TTS)</span>
+              <select id="cfgTtsMode">
+                <option value="edge_first">Edge TTS عصبی (رایگان + بهینه‌سازی ترکمنی)</option>
+                <option value="gemini_first">اول Gemini TTS + سوییچ خودکار روی Edge TTS</option>
+              </select>
+            </label>
+            <label>
+              <span>گوینده رایگان ترکمنی (Edge TTS)</span>
+              <select id="cfgEdgeVoice"></select>
+            </label>
+            <label>
+              <span>گوینده Gemini TTS (در صورت استفاده)</span>
+              <select id="cfgGeminiVoice"></select>
+            </label>
+            <label>
+              <span>سرعت گفتار</span>
+              <select id="cfgTtsRate">
+                <option value="-10%">کمی آرام‌تر (-10%)</option>
+                <option value="+0%">عادی و طبیعی (0%)</option>
+                <option value="+10%">کمی تندتر (+10%)</option>
+              </select>
+            </label>
+            <label>
+              <span>پروکسی HTTP (اختیاری - مثلاً http://127.0.0.1:10809)</span>
+              <input id="cfgProxy" type="text" placeholder="خالی = مستقیم یا پروکسی سیستم" />
+            </label>
+            <label class="checkbox-row">
+              <input id="cfgUseEnvProxy" type="checkbox" />
+              <span>استفاده از پروکسی سیستم / متغیرهای محیطی</span>
+            </label>
+          </div>
+
+          <!-- Smart VAD & Windows Audio Note -->
+          <div class="setting-group full-span">
+            <h3>🎧 تشخیص هوشمند پایان جمله (Smart VAD)</h3>
+            <div class="note-box">
+              💡 <strong>تنظیمات میکروفون و بلندگو داخل برنامه حذف شده است.</strong>
+              برنامه به‌صورت خودکار از <strong>دستگاه پیش‌فرض ویندوز (Playback / Recording)</strong> استفاده می‌کند.
+              برای تنظیم دقیق هندزفری، لپ‌تاپ و ویدیو چت، به تب <strong>«راهنما و ساند ویندوز»</strong> برو.
+            </div>
+
+            <div class="vad-grid">
+              <label>
+                <span>زمان مکث برای تشخیص پایان جمله: <strong id="hangVal">1.35</strong> ثانیه</span>
+                <input id="cfgSilenceHang" type="range" min="0.6" max="2.5" step="0.05" value="1.35" />
+              </label>
+              <label>
+                <span>حداکثر طول هر قطعه پیوسته: <strong id="maxSecVal">18</strong> ثانیه</span>
+                <input id="cfgMaxSec" type="range" min="8" max="30" step="1" value="18" />
+              </label>
+              <label class="checkbox-row">
+                <input id="cfgPauseDuringTts" type="checkbox" />
+                <span>مکث موقت میکروفون حین پخش صدا (اگر با اسپیکر بدون هندزفری هستی روشن کن)</span>
+              </label>
+            </div>
           </div>
         </div>
-        <div id="tkFeed" class="chat-feed"><div class="empty-hint">دکمه F4 را بزنید؛ زیرنویس روان و لحظه‌ای صحبت‌های طرف مقابل اینجا ظاهر می‌شود...</div></div>
-      </section>
-      <section class="glass-card stream-card card-fa">
-        <div class="card-header">
-          <div class="card-title"><span class="badge badge-purple">۲</span><h2>صحبت فارسی شما ⟵ ترجمه و پخش ترکمنی</h2></div>
-          <div class="card-controls">
-            <button id="btnLiveFa" type="button" class="btn btn-purple">🎤 شروع صحبت فارسی (F5)</button>
-            <button id="btnClearFa" type="button" class="btn btn-ghost">پاک کردن</button>
-          </div>
-        </div>
-        <div id="faFeed" class="chat-feed"><div class="empty-hint">دکمه F5 را بزنید و راحت فارسی صحبت کنید؛ با صدای انسانی و آهنگین ترکمنی پخش می‌گردد...</div></div>
-        <form id="quickForm" class="quick-bar">
-          <input id="quickInput" type="text" placeholder="پیام فارسی فوری بنویسید و Enter بزنید تا با صدای انسانی ترکمنی پخش شود..."/>
-          <button type="submit" class="btn btn-green">ارسال و پخش 🔊</button>
-        </form>
-      </section>
-    </div>
-  </main>
 
-  <main id="tab-settings" class="tab-panel">
-    <div class="glass-card settings-card">
-      <div class="settings-grid">
-        <div class="setting-group">
-          <h3>🧠 هوش مصنوعی رایگان (بدون کلید API)</h3>
-          <p style="font-size:.8rem;color:#94a3b8">ترجمه با هوش مصنوعی رایگان Pollinations + پشتیبان Google انجام می‌شود؛ بدون نیاز به کلید و بدون محدودیت ایران.</p>
-          <label><span>سرعت گفتار پشتیبان</span>
-            <select id="cfgTtsRate">
-              <option value="-10%">کمی آرام‌تر (-10%)</option>
-              <option value="+0%">عادی و طبیعی (0%)</option>
-              <option value="+10%">کمی تندتر (+10%)</option>
-            </select>
-          </label>
-          <label><span>پروکسی HTTP (اختیاری)</span><input id="cfgProxy" type="text" placeholder="خالی = مستقیم یا پروکسی سیستم"/></label>
-          <label class="checkbox-row"><input id="cfgUseEnvProxy" type="checkbox"/><span>استفاده از پروکسی سیستم</span></label>
-        </div>
-
-        <div class="setting-group">
-          <h3>🎵 گوینده انسانی و آهنگین AI</h3>
-          <label><span>انتخاب صدای انسانی/آهنگین</span><select id="cfgAiVoice"></select></label>
-          <label><span>صدای عصبی پشتیبان (در صورت قطع AI)</span><select id="cfgEdgeVoice"></select></label>
-        </div>
-
-        <div class="setting-group full-span">
-          <h3>🎧 دستگاه‌های صدا و تشخیص هوشمند پایان جمله</h3>
-          <div class="audio-grid">
-            <label><span>F4 — میکروفون شنیدن ترکمنی (لپ‌تاپ)</span><select id="cfgMicTk"></select></label>
-            <label><span>F4 — خروجی مانیتورینگ (اختیاری)</span><select id="cfgSpkTk"></select></label>
-            <label><span>F5 — میکروفون صحبت فارسی (هندزفری)</span><select id="cfgMicFa"></select></label>
-            <label><span>F5 — خروجی پخش ترکمنی</span><select id="cfgSpkFa"></select></label>
+        <div class="settings-footer">
+          <div class="left-btns">
+            <button id="btnSave" type="button" class="btn btn-green">💾 ذخیره تنظیمات</button>
           </div>
-          <div class="vad-grid">
-            <label><span>زمان مکث پایان جمله: <strong id="hangVal">1.35</strong> ثانیه</span><input id="cfgSilenceHang" type="range" min="0.6" max="2.5" step="0.05" value="1.35"/></label>
-            <label><span>حداکثر طول قطعه: <strong id="maxSecVal">18</strong> ثانیه</span><input id="cfgMaxSec" type="range" min="8" max="30" step="1" value="18"/></label>
-            <label class="checkbox-row"><input id="cfgPauseDuringTts" type="checkbox"/><span>مکث میکروفون حین پخش</span></label>
-          </div>
+          <button id="btnTestConn" type="button" class="btn btn-purple">🩺 تست اتصال Groq و Gemini</button>
         </div>
       </div>
-      <div class="settings-footer">
-        <div class="left-btns">
-          <button id="btnSave" type="button" class="btn btn-green">💾 ذخیره تنظیمات</button>
-          <button id="btnRefreshDevices" type="button" class="btn btn-ghost">🔄 تازه‌سازی صداها</button>
-        </div>
-        <button id="btnTestConn" type="button" class="btn btn-purple">🩺 تست هوش مصنوعی و صدا</button>
-      </div>
-    </div>
-  </main>
+    </main>
 
-  <main id="tab-help" class="tab-panel">
-    <div class="glass-card help-card">
-      <h3>📘 راهنمای سریع</h3>
-      <ul>
-        <li><strong>هوش مصنوعی رایگان:</strong> ترجمه با مدل رایگان Pollinations AI انجام می‌شود؛ بدون API Key و قابل استفاده در ایران.</li>
-        <li><strong>صدای انسانی و آهنگین:</strong> با مدل صوتی رایگان AI پخش می‌شود؛ اگر لحظه‌ای وصل نشد، خودکار روی صدای عصبی Edge سوییچ می‌کند.</li>
-        <li><strong>تشخیص گفتار آفلاین:</strong> با Vosk روی سیستم شما انجام می‌شود؛ بار اول مدل فارسی/ترکی را خودکار می‌گیرد.</li>
-      </ul>
-    </div>
-  </main>
-</div>
-<div id="toast" class="toast hidden"></div>
-<script src="app.js"></script>
+    <!-- Tab: Help & Windows Sound Guide -->
+    <main id="tab-help" class="tab-panel">
+      <div class="panel help-card">
+        <h3>📘 راهنمای کامل تنظیمات صدای ویندوز + ویدیو چت</h3>
+
+        <div class="help-steps">
+          <p>
+            <strong>۱) باز کردن پنجره Sound در ویندوز:</strong>
+            کلیدهای <code>Win + R</code> را بزن، تایپ کن <code>mmsys.cpl</code> و Enter بزن. (یا روی آیکون بلندگو در نوار وظیفه راست‌کلیک → Sounds)
+          </p>
+
+          <p>
+            <strong>۲) تب Playback (پخش / خروجی):</strong>
+            باید <strong>هدست (Headphones)</strong> یا <strong>اسپیکر لپ‌تاپ (Speakers)</strong> که می‌خواهی صدای تماس و ترجمه از آن بیاید را با کلیک راست → <code>Set as Default Device</code> تیک سبز بزنی.
+            برای شنیدن صدای ویدیو چت و ترجمه فارسی خودت، هدست را پیش‌فرض پخش کن.
+          </p>
+
+          <!-- SVG Playback Tab -->
+          <div class="svg-box">
+            <div class="svg-caption">🖼️ نمای شماتیک تب Playback (پخش) در کنترل پنل ویندوز</div>
+            <svg viewBox="0 0 760 260" xmlns="http://www.w3.org/2000/svg" class="win-sound-svg">
+              <rect x="0" y="0" width="760" height="260" rx="12" fill="#0b1326" stroke="#38bdf8" stroke-width="1.5"/>
+              <text x="24" y="32" fill="#f8fafc" font-size="15" font-weight="bold">Sound</text>
+              <line x1="0" y1="46" x2="760" y2="46" stroke="#1e293b" stroke-width="2"/>
+              <!-- Tabs -->
+              <rect x="20" y="54" width="96" height="28" rx="4" fill="#1e293b" stroke="#38bdf8"/>
+              <text x="40" y="73" fill="#38bdf8" font-size="12" font-weight="bold">Playback</text>
+              <rect x="122" y="54" width="96" height="28" rx="4" fill="#111827" stroke="#334155"/>
+              <text x="140" y="73" fill="#94a3b8" font-size="12">Recording</text>
+              <rect x="224" y="54" width="76" height="28" rx="4" fill="#111827" stroke="#334155"/>
+              <text x="240" y="73" fill="#94a3b8" font-size="12">Sounds</text>
+
+              <!-- Device list -->
+              <rect x="20" y="94" width="340" height="140" rx="8" fill="#060b18" stroke="#334155"/>
+              <!-- Row 1: Headset default -->
+              <rect x="28" y="102" width="324" height="54" rx="6" fill="#13213e" stroke="#22c55e" stroke-width="1.5"/>
+              <circle cx="50" cy="129" r="13" fill="#1e293b" stroke="#38bdf8"/>
+              <text x="45" y="134" fill="#38bdf8" font-size="14">🎧</text>
+              <text x="72" y="124" fill="#f8fafc" font-size="13" font-weight="bold">Headphones (Realtek / Headset)</text>
+              <text x="72" y="142" fill="#86efac" font-size="11">✓ Default Device — پیش‌فرض پخش (صدای تماس + ترجمه)</text>
+              <circle cx="330" cy="129" r="9" fill="#22c55e"/>
+              <text x="325" y="133" fill="#fff" font-size="12" font-weight="bold">✓</text>
+
+              <!-- Row 2: Speakers -->
+              <rect x="28" y="164" width="324" height="54" rx="6" fill="#0b1428" stroke="#334155"/>
+              <circle cx="50" cy="191" r="13" fill="#1e293b" stroke="#94a3b8"/>
+              <text x="45" y="196" fill="#cbd5e1" font-size="14">🔊</text>
+              <text x="72" y="186" fill="#e2e8f0" font-size="13">Speakers (Laptop)</text>
+              <text x="72" y="204" fill="#94a3b8" font-size="11">Ready (اسپیکر لپ‌تاپ)</text>
+
+              <!-- Right side buttons -->
+              <rect x="390" y="120" width="130" height="32" rx="6" fill="#1e293b" stroke="#475569"/>
+              <text x="415" y="140" fill="#e2e8f0" font-size="12">Set Default</text>
+              <rect x="390" y="162" width="130" height="32" rx="6" fill="#1e293b" stroke="#475569"/>
+              <text x="425" y="182" fill="#e2e8f0" font-size="12">Configure</text>
+
+              <!-- Footer -->
+              <rect x="560" y="212" width="84" height="28" rx="6" fill="#1e293b" stroke="#475569"/>
+              <text x="592" y="231" fill="#e2e8f0" font-size="12">OK</text>
+              <rect x="652" y="212" width="84" height="28" rx="6" fill="#1e293b" stroke="#475569"/>
+              <text x="680" y="231" fill="#e2e8f0" font-size="12">Cancel</text>
+            </svg>
+          </div>
+
+          <p>
+            <strong>۳) تب Recording (ضبط / ورودی):</strong>
+            اینجا مشخص کن چه صدایی گرفته شود. دکمه راست‌کلیک روی فضای خالی → تیک <code>Show Disabled Devices</code> و <code>Show Disconnected Devices</code> را بزن.
+            <br/>• اگر می‌خواهی <strong>صدای فارسی خودت (F5)</strong> گرفته شود: <strong>میکروفون هدست</strong> را Default بگذار.
+            <br/>• اگر می‌خواهی <strong>صدای ترکمن از ویدیو چت (F4)</strong> گرفته شود: یا میکروفون لپ‌تاپ را پیش‌فرض کن (تا صدای اسپیکر را بشنود)، یا <code>Stereo Mix</code> را فعال و پیش‌فرض کن (صدای خروجی سیستم را مستقیم می‌گیرد).
+          </p>
+
+          <!-- SVG Recording Tab -->
+          <div class="svg-box">
+            <div class="svg-caption">🖼️ نمای شماتیک تب Recording (ضبط) در کنترل پنل ویندوز</div>
+            <svg viewBox="0 0 760 260" xmlns="http://www.w3.org/2000/svg" class="win-sound-svg">
+              <rect x="0" y="0" width="760" height="260" rx="12" fill="#0b1326" stroke="#a855f7" stroke-width="1.5"/>
+              <text x="24" y="32" fill="#f8fafc" font-size="15" font-weight="bold">Sound</text>
+              <line x1="0" y1="46" x2="760" y2="46" stroke="#1e293b" stroke-width="2"/>
+              <!-- Tabs -->
+              <rect x="20" y="54" width="96" height="28" rx="4" fill="#111827" stroke="#334155"/>
+              <text x="40" y="73" fill="#94a3b8" font-size="12">Playback</text>
+              <rect x="122" y="54" width="96" height="28" rx="4" fill="#1e293b" stroke="#a855f7"/>
+              <text x="140" y="73" fill="#c084fc" font-size="12" font-weight="bold">Recording</text>
+              <rect x="224" y="54" width="76" height="28" rx="4" fill="#111827" stroke="#334155"/>
+              <text x="240" y="73" fill="#94a3b8" font-size="12">Sounds</text>
+
+              <!-- Device list -->
+              <rect x="20" y="94" width="340" height="140" rx="8" fill="#060b18" stroke="#334155"/>
+              <!-- Row 1: Microphone -->
+              <rect x="28" y="102" width="324" height="54" rx="6" fill="#211338" stroke="#a855f7" stroke-width="1.5"/>
+              <circle cx="50" cy="129" r="13" fill="#1e293b" stroke="#a855f7"/>
+              <text x="45" y="134" fill="#c084fc" font-size="14">🎤</text>
+              <text x="72" y="124" fill="#f8fafc" font-size="13" font-weight="bold">Microphone (Headset / Laptop)</text>
+              <text x="72" y="142" fill="#d8b4fe" font-size="11">✓ Default Device — ورودی میکروفون</text>
+              <circle cx="330" cy="129" r="9" fill="#22c55e"/>
+              <text x="325" y="133" fill="#fff" font-size="12" font-weight="bold">✓</text>
+
+              <!-- Row 2: Stereo Mix -->
+              <rect x="28" y="164" width="324" height="54" rx="6" fill="#0b1428" stroke="#334155"/>
+              <circle cx="50" cy="191" r="13" fill="#1e293b" stroke="#94a3b8"/>
+              <text x="45" y="196" fill="#cbd5e1" font-size="14">🎵</text>
+              <text x="72" y="186" fill="#e2e8f0" font-size="13">Stereo Mix (Realtek)</text>
+              <text x="72" y="204" fill="#94a3b8" font-size="11">ضبط صدای خروجی سیستم / ویدیو چت</text>
+
+              <!-- Right side -->
+              <rect x="390" y="120" width="130" height="32" rx="6" fill="#1e293b" stroke="#475569"/>
+              <text x="415" y="140" fill="#e2e8f0" font-size="12">Set Default</text>
+              <rect x="390" y="162" width="130" height="32" rx="6" fill="#1e293b" stroke="#475569"/>
+              <text x="425" y="182" fill="#e2e8f0" font-size="12">Properties</text>
+
+              <rect x="560" y="212" width="84" height="28" rx="6" fill="#1e293b" stroke="#475569"/>
+              <text x="592" y="231" fill="#e2e8f0" font-size="12">OK</text>
+              <rect x="652" y="212" width="84" height="28" rx="6" fill="#1e293b" stroke="#475569"/>
+              <text x="680" y="231" fill="#e2e8f0" font-size="12">Cancel</text>
+            </svg>
+          </div>
+
+          <p>
+            <strong>۴) سناریوی عملی با هندزفری + لپ‌تاپ در ویدیو چت:</strong>
+            <br/>• <strong>وقتی ترکمن حرف می‌زند (F4):</strong> صدای ترکمن از اسپیکر/هدست پخش می‌شود؛ اگر میکروفون پیش‌فرض <code>Stereo Mix</code> یا <code>میکروفون لپ‌تاپ</code> باشد، برنامه صدای ترکمن را می‌شنود و متن فارسی (و در صورت امکان صدای فارسی) می‌دهد.
+            <br/>• <strong>وقتی تو فارسی حرف می‌زنی (F5):</strong> میکروفون هدست را ورودی کن؛ برنامه فارسی تو را می‌گیرد، به ترکمنی ترجمه می‌کند و TTS ترکمنی را از خروجی پیش‌فرض پخش می‌کند.
+            <br/>• برای اینکه صدای TTS ترکمنی وارد ویدیو چت شود (تا طرف مقابل بشنود): در نرم‌افزار ویدیو چت (تلگرام/واتساپ/گوگل میت) یا از <strong>Virtual Audio Cable / Stereo Mix</strong> استفاده کن، یا میکروفون تماس را روی دستگاه پخش/ضبطی بگذار که هم صدای تو و هم صدای ترجمه را بگیرد.
+          </p>
+
+          <p>
+            <strong>۵) اگر صدا پخش نشد:</strong> برنامه همیشه متن ترجمه را می‌نویسد؛ فقط مطمئن شو خروجی پیش‌فرض ویندوز در تب Playback روی هدست/اسپیکر فعال است و صدای آن Mute نیست.
+          </p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js"></script>
 </body>
 </html>
