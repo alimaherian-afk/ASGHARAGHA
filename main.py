@@ -49,6 +49,8 @@ except Exception:
 APP_TITLE = "VoiceBridge Studio Pro — مترجم هم‌زمان صوتی ترکمنی ↔ فارسی"
 CONFIG_PATH = Path.home() / ".voicebridge_studio_pro.json"
 DEBUG_LOG_PATH = Path.home() / ".voicebridge_studio_pro_debug.log"
+MAX_LOG_BYTES = 2 * 1024 * 1024
+MAX_HISTORY = 20
 
 try:
     socket.setdefaulttimeout(12)
@@ -92,6 +94,9 @@ BROWSER_USER_AGENT = (
     "Chrome/126.0.0.0 Safari/537.36"
 )
 
+_SD_LOCK = threading.Lock()
+_HOSTAPI_CACHE: dict[int, str] = {}
+
 
 def log_debug(msg: str) -> None:
     try:
@@ -105,6 +110,20 @@ def log_debug(msg: str) -> None:
 def log_exception(context: str, exc: BaseException) -> None:
     tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     log_debug(f"EXCEPTION in {context}: {exc!r}\n{tb}")
+
+
+def rotate_log_if_needed() -> None:
+    try:
+        if DEBUG_LOG_PATH.exists() and DEBUG_LOG_PATH.stat().st_size > MAX_LOG_BYTES:
+            old = DEBUG_LOG_PATH.with_suffix(".log.old")
+            try:
+                if old.exists():
+                    old.unlink()
+                DEBUG_LOG_PATH.rename(old)
+            except Exception:
+                DEBUG_LOG_PATH.write_text("", encoding="utf-8")
+    except Exception:
+        pass
 
 
 def show_error_dialog(title: str, message: str) -> None:
@@ -157,7 +176,7 @@ def load_config() -> dict:
     defaults = {
         "provider_mode": "hybrid_groq_first",
         "groq_api_key": "",
-        "groq_model": "openai/gpt-oss-120b",
+        "groq_model": GROQ_MODELS[0],
         "groq_whisper_model": "whisper-large-v3-turbo",
         "api_key": "",
         "model": "gemini-2.5-flash",
@@ -186,7 +205,7 @@ def load_config() -> dict:
             log_exception("load_config", e)
 
     gm = str(defaults.get("groq_model") or "").strip()
-    if not gm or gm in DEPRECATED_GROQ_MODELS or gm not in GROQ_MODELS:
+    if not gm or gm in DEPRECATED_GROQ_MODELS:
         defaults["groq_model"] = GROQ_MODELS[0]
 
     wm = str(defaults.get("groq_whisper_model") or "").strip()
@@ -198,28 +217,35 @@ def load_config() -> dict:
 
 def save_config(cfg: dict) -> None:
     try:
-        CONFIG_PATH.write_text(
-            json.dumps(cfg, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        tmp = CONFIG_PATH.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, CONFIG_PATH)
     except Exception as e:
         log_exception("save_config", e)
+
+
+def _hostapi_name(idx) -> str:
+    if not isinstance(idx, int) or idx < 0:
+        return ""
+    if idx in _HOSTAPI_CACHE:
+        return _HOSTAPI_CACHE[idx]
+    try:
+        name = str(sd.query_hostapis(idx).get("name", "")).strip()
+    except Exception:
+        name = ""
+    _HOSTAPI_CACHE[idx] = name
+    return name
 
 
 def list_audio_devices():
     inputs = ["Default (سیستم)"]
     outputs = ["Default (سیستم)"]
     try:
-        devs = sd.query_devices()
+        with _SD_LOCK:
+            devs = sd.query_devices()
         for idx, d in enumerate(devs):
             name = str(d.get("name", f"Device {idx}")).strip()
-            hostapi = ""
-            try:
-                api_idx = d.get("hostapi", -1)
-                if isinstance(api_idx, int) and api_idx >= 0:
-                    hostapi = str(sd.query_hostapis(api_idx).get("name", "")).strip()
-            except Exception:
-                hostapi = ""
+            hostapi = _hostapi_name(d.get("hostapi", -1))
             suffix = f" [{hostapi}]" if hostapi else ""
             label = f"{idx}: {name}{suffix}"
             if d.get("max_input_channels", 0) > 0:
@@ -240,13 +266,24 @@ def parse_device_index(label: str):
         return None
 
 
+def _has_socks_proxy() -> bool:
+    try:
+        proxies = urllib.request.getproxies()
+    except Exception:
+        return False
+    for v in proxies.values():
+        if isinstance(v, str) and v.strip().lower().startswith("socks"):
+            return True
+    return False
+
+
 def build_opener(cfg: dict):
     proxy_url = (cfg.get("proxy_url") or "").strip()
     use_env = bool(cfg.get("use_env_proxy", True))
 
     if proxy_url:
         if proxy_url.lower().startswith("socks"):
-            log_debug("SOCKS proxy_url unsupported in urllib; ignoring proxy_url")
+            log_debug("SOCKS proxy_url unsupported in urllib; bypassing proxy")
             return urllib.request.build_opener(urllib.request.ProxyHandler({}))
         if "://" not in proxy_url:
             proxy_url = "http://" + proxy_url
@@ -254,10 +291,8 @@ def build_opener(cfg: dict):
         return urllib.request.build_opener(urllib.request.ProxyHandler(handlers))
 
     if use_env:
-        env_https = (os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or "").strip()
-        env_http = (os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or "").strip()
-        if env_https.lower().startswith("socks") or env_http.lower().startswith("socks"):
-            log_debug("SOCKS env var detected; bypassing env proxy")
+        if _has_socks_proxy():
+            log_debug("SOCKS system/env proxy detected; bypassing to avoid urllib crash")
             return urllib.request.build_opener(urllib.request.ProxyHandler({}))
         return urllib.request.build_opener(urllib.request.ProxyHandler())
 
@@ -349,6 +384,7 @@ def encode_multipart_form(fields: dict[str, str], files: dict[str, tuple[str, by
 
 
 def numpy_to_wav_bytes(audio: np.ndarray, sample_rate: int) -> bytes:
+    audio = np.nan_to_num(audio, nan=0.0, posinf=1.0, neginf=-1.0)
     clipped = np.clip(audio, -1.0, 1.0)
     pcm = (clipped * 32767.0).astype(np.int16)
     buf = io.BytesIO()
@@ -618,19 +654,42 @@ class AudioPlayer:
     def __init__(self):
         self._lock = threading.Lock()
 
+    @staticmethod
+    def _resample(samples: np.ndarray, sr_in: int, sr_out: int) -> np.ndarray:
+        if sr_in == sr_out or len(samples) == 0:
+            return samples
+        n_out = max(1, int(round(len(samples) * sr_out / sr_in)))
+        if samples.ndim == 1:
+            x_old = np.linspace(0, 1, num=len(samples), endpoint=False)
+            x_new = np.linspace(0, 1, num=n_out, endpoint=False)
+            return np.interp(x_new, x_old, samples).astype(np.float32)
+        cols = []
+        x_old = np.linspace(0, 1, num=samples.shape[0], endpoint=False)
+        x_new = np.linspace(0, 1, num=n_out, endpoint=False)
+        for ch in range(samples.shape[1]):
+            cols.append(np.interp(x_new, x_old, samples[:, ch]).astype(np.float32))
+        return np.stack(cols, axis=1)
+
     def play_samples(self, samples: np.ndarray, samplerate: int, spk_label: str = ""):
         dev_idx = parse_device_index(spk_label)
+        samples = np.asarray(samples, dtype=np.float32)
+        if samples.ndim > 1:
+            samples = samples.reshape(len(samples), -1)
         with self._lock:
-            try:
-                sd.stop()
-                sd.play(samples, samplerate=samplerate, device=dev_idx, blocking=True)
-            except Exception as e:
-                log_exception(f"AudioPlayer.play_samples(device={dev_idx})", e)
+            attempts = []
+            if dev_idx is not None:
+                attempts.append((dev_idx, samplerate))
+            attempts.append((None, samplerate))
+            attempts.append((None, 44100))
+            for dev, sr in attempts:
                 try:
                     sd.stop()
-                    sd.play(samples, samplerate=samplerate, blocking=True)
-                except Exception as e2:
-                    log_exception("AudioPlayer.play_samples(default_fallback)", e2)
+                    to_play = samples if sr == samplerate else self._resample(samples, samplerate, sr)
+                    sd.play(to_play, samplerate=sr, device=dev, blocking=True)
+                    return
+                except Exception as e:
+                    log_exception(f"AudioPlayer.play(dev={dev}, sr={sr})", e)
+            log_debug("AudioPlayer: all playback attempts failed")
 
 
 class VoiceBridgeEngine:
@@ -642,8 +701,10 @@ class VoiceBridgeEngine:
         self.live_mode = None
         self.rec_stream = None
         self.active_mic_label = ""
+        self._active_sr = int(self.cfg.get("sample_rate", 16000))
         self._paused_for_tts = False
 
+        self._utt_lock = threading.Lock()
         self._pre_roll = deque(maxlen=10)
         self._utterance_frames = []
         self._is_speaking = False
@@ -689,7 +750,6 @@ class VoiceBridgeEngine:
         gm = str(self.cfg.get("groq_model") or "").strip()
         if gm in DEPRECATED_GROQ_MODELS or not gm:
             self.cfg["groq_model"] = GROQ_MODELS[0]
-
         try:
             self.cfg["silence_hang"] = max(0.5, min(3.0, float(self.cfg.get("silence_hang", 1.35))))
         except Exception:
@@ -703,85 +763,96 @@ class VoiceBridgeEngine:
         return {"ok": True, "cfg": self.cfg}
 
     def _open_input_stream(self, mode: str):
-        sr = int(self.cfg.get("sample_rate", 16000))
+        desired_sr = int(self.cfg.get("sample_rate", 16000))
         mic_label = self.cfg.get("mic_tk_device", "") if mode == "tk_to_fa" else self.cfg.get("mic_fa_device", "")
         dev_idx = parse_device_index(mic_label)
         rms_thresh = float(self.cfg.get("silence_threshold", 0.011))
         hang_sec = float(self.cfg.get("silence_hang", 1.35))
         max_sec = float(self.cfg.get("max_utterance_sec", 18.0))
 
-        self._pre_roll.clear()
-        self._utterance_frames = []
-        self._is_speaking = False
-        self._silence_started_at = None
-        self._speech_started_at = None
+        with self._utt_lock:
+            self._pre_roll.clear()
+            self._utterance_frames = []
+            self._is_speaking = False
+            self._silence_started_at = None
+            self._speech_started_at = None
 
         def _cb(indata, frames, time_info, status):
-            if self.live_mode != mode or self._paused_for_tts:
-                return
+            try:
+                if self.live_mode != mode or self._paused_for_tts:
+                    return
+                frame_copy = indata.copy()
+                rms = float(np.sqrt(np.mean(np.square(frame_copy))))
+                pct = min(100, int(rms * 440))
+                self.emit("level", pct)
 
-            frame_copy = indata.copy()
-            rms = float(np.sqrt(np.mean(np.square(frame_copy))))
-            pct = min(100, int(rms * 440))
-            self.emit("level", pct)
+                now = time.time()
+                with self._utt_lock:
+                    if not self._is_speaking:
+                        self._pre_roll.append(frame_copy)
+                        if rms >= rms_thresh:
+                            self._is_speaking = True
+                            self._speech_started_at = now
+                            self._silence_started_at = None
+                            self._utterance_frames = list(self._pre_roll)
+                            self._pre_roll.clear()
+                    else:
+                        self._utterance_frames.append(frame_copy)
+                        speech_len = now - (self._speech_started_at or now)
+                        if rms >= rms_thresh:
+                            self._silence_started_at = None
+                        else:
+                            if self._silence_started_at is None:
+                                self._silence_started_at = now
+                        ended_by_silence = (
+                            self._silence_started_at is not None
+                            and (now - self._silence_started_at >= hang_sec)
+                        )
+                        ended_by_max = speech_len >= max_sec
+                        if ended_by_silence or ended_by_max:
+                            chunk = self._utterance_frames
+                            self._utterance_frames = []
+                            self._is_speaking = False
+                            self._silence_started_at = None
+                            self._speech_started_at = None
+                            if speech_len >= 0.35 and chunk:
+                                self._seg_queue.put((mode, chunk, self._active_sr))
+            except Exception as e:
+                log_exception("audio_callback", e)
 
-            now = time.time()
-            if not self._is_speaking:
-                self._pre_roll.append(frame_copy)
-                if rms >= rms_thresh:
-                    self._is_speaking = True
-                    self._speech_started_at = now
-                    self._silence_started_at = None
-                    self._utterance_frames = list(self._pre_roll)
-                    self._pre_roll.clear()
-            else:
-                self._utterance_frames.append(frame_copy)
-                speech_len = now - (self._speech_started_at or now)
-
-                if rms >= rms_thresh:
-                    self._silence_started_at = None
-                else:
-                    if self._silence_started_at is None:
-                        self._silence_started_at = now
-
-                ended_by_silence = (
-                    self._silence_started_at is not None
-                    and (now - self._silence_started_at >= hang_sec)
-                )
-                ended_by_max = speech_len >= max_sec
-
-                if ended_by_silence or ended_by_max:
-                    chunk = self._utterance_frames
-                    self._utterance_frames = []
-                    self._is_speaking = False
-                    self._silence_started_at = None
-                    self._speech_started_at = None
-                    if speech_len >= 0.35 and chunk:
-                        self._seg_queue.put((mode, chunk))
+        def _try_open(device, sr):
+            bs = max(400, int(sr * 0.05))
+            stream = sd.InputStream(
+                samplerate=sr,
+                channels=1,
+                dtype="float32",
+                device=device,
+                blocksize=bs,
+                callback=_cb,
+            )
+            stream.start()
+            return stream, sr
 
         try:
-            stream = sd.InputStream(
-                samplerate=sr,
-                channels=1,
-                dtype="float32",
-                device=dev_idx,
-                blocksize=800,
-                callback=_cb,
-            )
-            stream.start()
-            return stream, (mic_label or "Default (سیستم)")
+            stream, sr_used = _try_open(dev_idx, desired_sr)
+            return stream, (mic_label or "Default (سیستم)"), sr_used
         except Exception as e:
             log_exception(f"_open_input_stream(mode={mode}, dev={dev_idx})", e)
-            stream = sd.InputStream(
-                samplerate=sr,
-                channels=1,
-                dtype="float32",
-                device=None,
-                blocksize=800,
-                callback=_cb,
-            )
-            stream.start()
-            return stream, "Default (fallback)"
+
+        try:
+            stream, sr_used = _try_open(None, desired_sr)
+            return stream, "Default (fallback)", sr_used
+        except Exception as e:
+            log_exception(f"_open_input_stream(default 16k fallback)", e)
+
+        try:
+            query_dev = dev_idx if dev_idx is not None else sd.default.device[0]
+            info = sd.query_devices(query_dev)
+            dev_sr = int(info.get("default_samplerate") or 48000)
+        except Exception:
+            dev_sr = 48000
+        stream, sr_used = _try_open(None, dev_sr)
+        return stream, f"Default (fallback {dev_sr}Hz)", sr_used
 
     def _close_input_stream(self):
         try:
@@ -803,8 +874,9 @@ class VoiceBridgeEngine:
         self.live_mode = mode
         self._paused_for_tts = False
         try:
-            self.rec_stream, active_mic = self._open_input_stream(mode)
+            self.rec_stream, active_mic, active_sr = self._open_input_stream(mode)
             self.active_mic_label = active_mic
+            self._active_sr = active_sr
             self.emit("live_state", {"mode": mode, "mic": active_mic})
             return {"ok": True, "mode": mode, "mic": active_mic}
         except Exception as e:
@@ -814,11 +886,14 @@ class VoiceBridgeEngine:
             return {"ok": False, "error": str(e)}
 
     def stop_live(self) -> dict:
-        if self._is_speaking and len(self._utterance_frames) >= 7:
-            self._seg_queue.put((self.live_mode, list(self._utterance_frames)))
+        with self._utt_lock:
+            if self._is_speaking and len(self._utterance_frames) >= 7 and self.live_mode:
+                self._seg_queue.put((self.live_mode, list(self._utterance_frames), self._active_sr))
+            self._utterance_frames = []
+            self._is_speaking = False
+            self._silence_started_at = None
+            self._speech_started_at = None
         self.live_mode = None
-        self._utterance_frames = []
-        self._is_speaking = False
         self._paused_for_tts = False
         self._close_input_stream()
         self.emit("live_state", {"mode": None, "mic": ""})
@@ -836,6 +911,8 @@ class VoiceBridgeEngine:
             hist = self._history_tk_fa if mode == "tk_to_fa" else self._history_fa_tk
             tr_text = groq_translate_text(self.cfg, src_text, mode, hist)
             hist.append(f"{src_text} -> {tr_text}")
+            if len(hist) > MAX_HISTORY:
+                del hist[:-MAX_HISTORY]
             return src_text, tr_text, "Groq"
 
         def _run_gemini():
@@ -874,12 +951,14 @@ class VoiceBridgeEngine:
 
     def _segment_worker(self):
         while True:
-            mode, frames = self._seg_queue.get()
+            try:
+                mode, frames, sr = self._seg_queue.get()
+            except Exception:
+                continue
             try:
                 if not mode or not frames:
                     continue
                 audio = np.concatenate(frames, axis=0).reshape(-1)
-                sr = int(self.cfg.get("sample_rate", 16000))
                 wav_bytes = numpy_to_wav_bytes(audio, sr)
                 src_text, tr_text, engine_used = self._translate_audio_with_fallback(mode, wav_bytes)
 
@@ -900,7 +979,10 @@ class VoiceBridgeEngine:
                 log_exception("_segment_worker", e)
                 self.emit("error", str(e))
             finally:
-                self._seg_queue.task_done()
+                try:
+                    self._seg_queue.task_done()
+                except Exception:
+                    pass
 
     def send_quick_text(self, text: str) -> dict:
         text = (text or "").strip()
@@ -916,6 +998,9 @@ class VoiceBridgeEngine:
                 if provider_mode != "gemini_only" and has_groq:
                     try:
                         tk_text = groq_translate_text(self.cfg, text, "fa_to_tk", self._history_fa_tk)
+                        self._history_fa_tk.append(f"{text} -> {tk_text}")
+                        if len(self._history_fa_tk) > MAX_HISTORY:
+                            del self._history_fa_tk[:-MAX_HISTORY]
                         engine = "Groq"
                     except Exception as e:
                         if has_gemini and provider_mode != "groq_only":
@@ -1008,11 +1093,14 @@ class VoiceBridgeEngine:
                     log_exception("gemini_tts_secondary_failed", e)
 
             if pyttsx3 is not None:
-                engine = pyttsx3.init()
-                engine.setProperty("rate", 160)
-                engine.say(turkmen_text)
-                engine.runAndWait()
-                engine.stop()
+                try:
+                    engine = pyttsx3.init()
+                    engine.setProperty("rate", 160)
+                    engine.say(turkmen_text)
+                    engine.runAndWait()
+                    engine.stop()
+                except Exception as e:
+                    log_exception("pyttsx3_failed", e)
         finally:
             if pause_mic:
                 time.sleep(0.15)
@@ -1142,7 +1230,18 @@ class JsApi:
         return self.engine.refresh_devices()
 
     def quit(self, *args, **kwargs):
-        threading.Thread(target=lambda: (time.sleep(0.2), os._exit(0)), daemon=True).start()
+        def _do():
+            time.sleep(0.15)
+            try:
+                self.engine.stop_live()
+            except Exception:
+                pass
+            try:
+                sd.stop()
+            except Exception:
+                pass
+            os._exit(0)
+        threading.Thread(target=_do, daemon=True).start()
         return {"ok": True}
 
 
@@ -1192,7 +1291,14 @@ def start_fallback_server(engine: VoiceBridgeEngine, web_dir: Path) -> int:
                 return self._send_json(engine.replay_turkmen(payload.get("text", "")))
             if self.path == "/api/quit":
                 self._send_json({"ok": True})
-                threading.Thread(target=lambda: (time.sleep(0.2), os._exit(0)), daemon=True).start()
+                def _bye():
+                    time.sleep(0.15)
+                    try:
+                        engine.stop_live()
+                    except Exception:
+                        pass
+                    os._exit(0)
+                threading.Thread(target=_bye, daemon=True).start()
                 return
             return self._send_json({"error": "Not found"}, code=404)
 
@@ -1206,6 +1312,7 @@ def start_fallback_server(engine: VoiceBridgeEngine, web_dir: Path) -> int:
 
 
 def _run_app() -> int:
+    rotate_log_if_needed()
     log_debug("=" * 60)
     log_debug(f"App starting • Python {sys.version.split()[0]} • frozen={getattr(sys, 'frozen', False)}")
 
