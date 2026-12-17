@@ -16,7 +16,7 @@
       <div class="logo-3d"><div class="logo-core"></div></div>
       <div>
         <h1>VoiceBridge <span class="pro-tag">STUDIO 3D PRO</span></h1>
-        <p class="subtitle">مترجم هم‌زمان صوتی ترکمنی ↔ فارسی • هوش مصنوعی رایگان بدون کلید</p>
+        <p class="subtitle">مترجم هم‌زمان صوتی ترکمنی ↔ فارسی • هوش مصنوعی رایگان و گوینده انسانی آهنگین</p>
       </div>
     </div>
     <div class="header-actions">
@@ -68,9 +68,9 @@
             <button id="btnClearFa" type="button" class="btn btn-ghost">پاک کردن</button>
           </div>
         </div>
-        <div id="faFeed" class="chat-feed"><div class="empty-hint">دکمه F5 را بزنید و راحت فارسی صحبت کنید؛ وسط جمله قطع نمی‌شود و با صدای طبیعی ترکمنی پخش می‌گردد...</div></div>
+        <div id="faFeed" class="chat-feed"><div class="empty-hint">دکمه F5 را بزنید و راحت فارسی صحبت کنید؛ با صدای انسانی و آهنگین ترکمنی پخش می‌گردد...</div></div>
         <form id="quickForm" class="quick-bar">
-          <input id="quickInput" type="text" placeholder="پیام فارسی فوری بنویسید و Enter بزنید تا ترکمنی پخش شود..."/>
+          <input id="quickInput" type="text" placeholder="پیام فارسی فوری بنویسید و Enter بزنید تا با صدای انسانی ترکمنی پخش شود..."/>
           <button type="submit" class="btn btn-green">ارسال و پخش 🔊</button>
         </form>
       </section>
@@ -81,36 +81,37 @@
     <div class="glass-card settings-card">
       <div class="settings-grid">
         <div class="setting-group">
-          <h3>🧠 موتور هوش مصنوعی ترجمه (رایگان و بدون کلید)</h3>
-          <p style="font-size:0.8rem;color:#94a3b8;line-height:1.5">این نسخه از هوش مصنوعی رایگان استفاده می‌کند و نیازی به هیچ کلید API ندارد. ترجمه به‌صورت خودکار با Google Translate و MyMemory انجام می‌شود و در ایران بدون VPN کار می‌کند.</p>
-          <label><span>سرعت گفتار</span>
+          <h3>🧠 هوش مصنوعی رایگان (بدون کلید API)</h3>
+          <p style="font-size:.8rem;color:#94a3b8">ترجمه با هوش مصنوعی رایگان Pollinations + پشتیبان Google انجام می‌شود؛ بدون نیاز به کلید و بدون محدودیت ایران.</p>
+          <label><span>سرعت گفتار پشتیبان</span>
             <select id="cfgTtsRate">
               <option value="-10%">کمی آرام‌تر (-10%)</option>
               <option value="+0%">عادی و طبیعی (0%)</option>
               <option value="+10%">کمی تندتر (+10%)</option>
             </select>
           </label>
-          <label><span>پروکسی HTTP (اختیاری - مثلاً http://127.0.0.1:10809)</span><input id="cfgProxy" type="text" placeholder="خالی = مستقیم یا پروکسی سیستم"/></label>
-          <label class="checkbox-row"><input id="cfgUseEnvProxy" type="checkbox"/><span>استفاده از پروکسی سیستم / متغیرهای محیطی</span></label>
+          <label><span>پروکسی HTTP (اختیاری)</span><input id="cfgProxy" type="text" placeholder="خالی = مستقیم یا پروکسی سیستم"/></label>
+          <label class="checkbox-row"><input id="cfgUseEnvProxy" type="checkbox"/><span>استفاده از پروکسی سیستم</span></label>
         </div>
 
         <div class="setting-group">
-          <h3>🔊 گوینده طبیعی (TTS رایگان)</h3>
-          <label><span>گوینده رایگان Edge TTS</span><select id="cfgEdgeVoice"></select></label>
+          <h3>🎵 گوینده انسانی و آهنگین AI</h3>
+          <label><span>انتخاب صدای انسانی/آهنگین</span><select id="cfgAiVoice"></select></label>
+          <label><span>صدای عصبی پشتیبان (در صورت قطع AI)</span><select id="cfgEdgeVoice"></select></label>
         </div>
 
         <div class="setting-group full-span">
-          <h3>🎧 دستگاه‌های صدا و تشخیص هوشمند پایان جمله (Smart VAD)</h3>
+          <h3>🎧 دستگاه‌های صدا و تشخیص هوشمند پایان جمله</h3>
           <div class="audio-grid">
             <label><span>F4 — میکروفون شنیدن ترکمنی (لپ‌تاپ)</span><select id="cfgMicTk"></select></label>
             <label><span>F4 — خروجی مانیتورینگ (اختیاری)</span><select id="cfgSpkTk"></select></label>
             <label><span>F5 — میکروفون صحبت فارسی (هندزفری)</span><select id="cfgMicFa"></select></label>
-            <label><span>F5 — خروجی پخش ترکمنی (به طرف مقابل)</span><select id="cfgSpkFa"></select></label>
+            <label><span>F5 — خروجی پخش ترکمنی</span><select id="cfgSpkFa"></select></label>
           </div>
           <div class="vad-grid">
-            <label><span>زمان مکث برای تشخیص پایان جمله: <strong id="hangVal">1.35</strong> ثانیه</span><input id="cfgSilenceHang" type="range" min="0.6" max="2.5" step="0.05" value="1.35"/></label>
-            <label><span>حداکثر طول هر قطعه پیوسته: <strong id="maxSecVal">18</strong> ثانیه</span><input id="cfgMaxSec" type="range" min="8" max="30" step="1" value="18"/></label>
-            <label class="checkbox-row"><input id="cfgPauseDuringTts" type="checkbox"/><span>مکث موقت میکروفون حین پخش (در صورت استفاده از اسپیکر روشن کنید)</span></label>
+            <label><span>زمان مکث پایان جمله: <strong id="hangVal">1.35</strong> ثانیه</span><input id="cfgSilenceHang" type="range" min="0.6" max="2.5" step="0.05" value="1.35"/></label>
+            <label><span>حداکثر طول قطعه: <strong id="maxSecVal">18</strong> ثانیه</span><input id="cfgMaxSec" type="range" min="8" max="30" step="1" value="18"/></label>
+            <label class="checkbox-row"><input id="cfgPauseDuringTts" type="checkbox"/><span>مکث میکروفون حین پخش</span></label>
           </div>
         </div>
       </div>
@@ -119,19 +120,18 @@
           <button id="btnSave" type="button" class="btn btn-green">💾 ذخیره تنظیمات</button>
           <button id="btnRefreshDevices" type="button" class="btn btn-ghost">🔄 تازه‌سازی صداها</button>
         </div>
-        <button id="btnTestConn" type="button" class="btn btn-purple">🩺 تست اتصال موتور رایگان</button>
+        <button id="btnTestConn" type="button" class="btn btn-purple">🩺 تست هوش مصنوعی و صدا</button>
       </div>
     </div>
   </main>
 
   <main id="tab-help" class="tab-panel">
     <div class="glass-card help-card">
-      <h3>📘 راهنمای سریع مکالمه طولانی و روان</h3>
+      <h3>📘 راهنمای سریع</h3>
       <ul>
-        <li><strong>بدون کلید API:</strong> ترجمه با موتورهای رایگان Google Translate و MyMemory انجام می‌شود و در ایران بدون VPN کار می‌کند.</li>
-        <li><strong>تشخیص گفتار آفلاین:</strong> با Vosk انجام می‌شود؛ در اولین اجرا مدل‌های فارسی و ترکی به‌طور خودکار دانلود می‌شوند.</li>
-        <li><strong>صدای طبیعی:</strong> Edge TTS رایگان و نامحدود با گوینده‌های گرم و طبیعی.</li>
-        <li><strong>کلیدهای میانبر:</strong> <code>F4</code> شنیدن ترکمنی، <code>F5</code> صحبت فارسی، <code>Ctrl+Q</code> خروج.</li>
+        <li><strong>هوش مصنوعی رایگان:</strong> ترجمه با مدل رایگان Pollinations AI انجام می‌شود؛ بدون API Key و قابل استفاده در ایران.</li>
+        <li><strong>صدای انسانی و آهنگین:</strong> با مدل صوتی رایگان AI پخش می‌شود؛ اگر لحظه‌ای وصل نشد، خودکار روی صدای عصبی Edge سوییچ می‌کند.</li>
+        <li><strong>تشخیص گفتار آفلاین:</strong> با Vosk روی سیستم شما انجام می‌شود؛ بار اول مدل فارسی/ترکی را خودکار می‌گیرد.</li>
       </ul>
     </div>
   </main>
