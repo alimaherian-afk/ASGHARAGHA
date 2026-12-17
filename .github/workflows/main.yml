@@ -15,19 +15,6 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Prepare web assets
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path "web" | Out-Null
-          foreach ($f in @("index.html", "app.js", "styles.css")) {
-            if (-not (Test-Path "web\$f") -and (Test-Path $f)) {
-              Copy-Item $f "web\$f" -Force
-            }
-          }
-          if (-not (Test-Path "web\index.html")) {
-            throw "index.html not found in web/ or repo root!"
-          }
-
       - name: Install dependencies
         shell: pwsh
         run: |
@@ -35,28 +22,19 @@ jobs:
           if (Test-Path requirements.txt) {
             pip install -r requirements.txt
           }
-          pip install sounddevice soundfile numpy pyttsx3 edge-tts pywebview pyinstaller pillow SpeechRecognition pythonnet clr_loader
+          pip install pyinstaller pillow
 
       - name: Build EXE
         shell: pwsh
         run: |
           $iconArg = @()
-          if (Test-Path "icon.ico") {
-            $iconArg = @("--icon=icon.ico")
-          }
+          if (Test-Path "icon.ico") { $iconArg = @("--icon=icon.ico") }
           pyinstaller --noconfirm --onefile --windowed --name VoiceBridge `
-            --add-data "web;web" `
+            --collect-all PyQt6 `
             --collect-all sounddevice `
             --collect-all soundfile `
             --collect-all edge_tts `
-            --collect-all webview `
-            --collect-all speech_recognition `
-            --collect-all pythonnet `
-            --collect-all clr_loader `
-            --hidden-import speech_recognition `
-            --hidden-import clr `
-            --hidden-import webview.platforms.edgechromium `
-            --hidden-import webview.platforms.winforms `
+            --hidden-import PyQt6.sip `
             @iconArg main.py
 
       - name: Install Inno Setup
@@ -89,7 +67,6 @@ jobs:
           Filename: "{app}\VoiceBridge.exe"; Description: "Launch VoiceBridge"; Flags: nowait postinstall skipifsilent
           '@
           Set-Content -Path setup.iss -Value $iss -Encoding UTF8
-
           $iscc = Get-ChildItem "C:\Program Files (x86)\Inno Setup*\ISCC.exe","C:\Program Files\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
           if (-not $iscc) { throw "ISCC.exe not found" }
           & $iscc setup.iss
