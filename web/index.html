@@ -10,13 +10,12 @@
   <div class="bg-glow"></div>
 
   <div class="app-shell">
-    <!-- Header -->
     <header class="panel header">
       <div class="brand">
         <div class="logo-3d"><div class="logo-core"></div></div>
         <div>
           <h1>VoiceBridge <span class="pro-tag">STUDIO PRO</span></h1>
-          <p class="subtitle">مترجم هم‌زمان صوتی ترکمنی ↔ فارسی • صدای پیش‌فرض ویندوز</p>
+          <p class="subtitle">مترجم هم‌زمان صوتی ترکمنی ↔ فارسی • موتور رایگان بدون کلید</p>
         </div>
       </div>
 
@@ -33,12 +32,10 @@
       </div>
     </header>
 
-    <!-- Dedication -->
     <div class="dedication-banner">
       ✨ سلام فرشته جان، این اپلیکیشن با عشق تقدیم به تو؛ امیدوارم همیشه بدرخشی و موفق باشی ✨
     </div>
 
-    <!-- 3D Visualizer -->
     <section class="panel visualizer-bar">
       <div class="viz-meta">
         <div class="viz-left">
@@ -53,7 +50,6 @@
       </div>
     </section>
 
-    <!-- Tab: Conversation Room -->
     <main id="tab-room" class="tab-panel active">
       <div class="room-grid">
         <section class="panel stream-card card-tk">
@@ -68,7 +64,7 @@
             </div>
           </div>
           <div id="tkFeed" class="chat-feed">
-            <div class="empty-hint">دکمه F4 را بزنید؛ صحبت ترکمن از میکروفون پیش‌فرض ویندوز شنیده می‌شود، متن فارسی می‌آید و در صورت امکان صدای فارسی هم پخش می‌شود...</div>
+            <div class="empty-hint">دکمه F4 را بزنید؛ صحبت ترکمن شنیده می‌شود، متن فارسی می‌آید و در صورت امکان صدای فارسی هم پخش می‌شود...</div>
           </div>
         </section>
 
@@ -84,7 +80,7 @@
             </div>
           </div>
           <div id="faFeed" class="chat-feed">
-            <div class="empty-hint">دکمه F5 را بزنید و فارسی صحبت کنید؛ ترجمه ترکمنی هم نوشته می‌شود و هم با صدای طبیعی از خروجی پیش‌فرض ویندوز پخش می‌شود...</div>
+            <div class="empty-hint">دکمه F5 را بزنید و فارسی صحبت کنید؛ ترجمه ترکمنی هم نوشته می‌شود و هم پخش می‌شود...</div>
           </div>
           <form id="quickForm" class="quick-bar">
             <input id="quickInput" type="text" placeholder="پیام فارسی فوری بنویسید و Enter بزنید تا ترکمنی پخش شود..." />
@@ -94,104 +90,59 @@
       </div>
     </main>
 
-    <!-- Tab: Settings -->
     <main id="tab-settings" class="tab-panel">
       <div class="panel settings-card">
-        <div class="settings-grid">
-          <!-- AI Engine -->
-          <div class="setting-group">
-            <h3>🧠 موتور هوش مصنوعی و ترجمه</h3>
-            <label>
-              <span>حالت انتخاب موتور</span>
-              <select id="cfgProviderMode">
-                <option value="free_no_key" selected>رایگان بدون کلید (پیش‌فرض - بدون نیاز به VPN و API)</option>
-                <option value="hybrid_groq_first">خودکار (اول Groq + پشتیبان Gemini + رایگان)</option>
-                <option value="groq_only">فقط Groq</option>
-                <option value="gemini_only">فقط Gemini</option>
-              </select>
-            </label>
-            <label>
-              <span>کلید Groq API (اختیاری - رایگان از console.groq.com)</span>
-              <input id="cfgGroqKey" type="password" placeholder="gsk_... (اختیاری)" />
-            </label>
-            <label>
-              <span>مدل ترجمه Groq (اختیاری)</span>
-              <select id="cfgGroqModel"></select>
-            </label>
-            <label>
-              <span>کلید Gemini API (اختیاری / پشتیبان)</span>
-              <input id="cfgGeminiKey" type="password" placeholder="AIza... (اختیاری)" />
-            </label>
-            <div class="inline-row">
-              <label class="grow">
-                <span>مدل Gemini (اختیاری)</span>
-                <select id="cfgGeminiModel"></select>
-              </label>
-              <button id="btnFetchModels" type="button" class="btn btn-blue">دریافت مدل‌ها</button>
-            </div>
-          </div>
+        <div class="note-box" style="margin-bottom: 14px;">
+          ✅ <strong>موتور رایگان بدون کلید فعال است.</strong> نیازی به VPN، Groq یا Gemini نیست. برنامه فقط از دستگاه صوتی پیش‌فرض ویندوز استفاده می‌کند.
+        </div>
 
-          <!-- Voice & Network -->
+        <div class="settings-grid">
           <div class="setting-group">
             <h3>🔊 گوینده طبیعی و تنظیمات شبکه</h3>
-            <label>
-              <span>موتور گوینده (TTS)</span>
-              <select id="cfgTtsMode">
-                <option value="edge_first">Edge TTS عصبی (رایگان + بهینه‌سازی ترکمنی)</option>
-                <option value="gemini_first">اول Gemini TTS + سوییچ خودکار روی Edge TTS</option>
-              </select>
-            </label>
-            <label>
-              <span>گوینده رایگان ترکمنی (Edge TTS)</span>
+
+            <div class="field">
+              <span class="field-label">گوینده رایگان ترکمنی (Edge TTS)</span>
               <select id="cfgEdgeVoice"></select>
-            </label>
-            <label>
-              <span>گوینده Gemini TTS (در صورت استفاده)</span>
-              <select id="cfgGeminiVoice"></select>
-            </label>
-            <label>
-              <span>سرعت گفتار</span>
+            </div>
+
+            <div class="field">
+              <span class="field-label">سرعت گفتار</span>
               <select id="cfgTtsRate">
                 <option value="-10%">کمی آرام‌تر (-10%)</option>
                 <option value="+0%" selected>عادی و طبیعی (0%)</option>
                 <option value="+10%">کمی تندتر (+10%)</option>
               </select>
-            </label>
-            <label>
-              <span>پروکسی HTTP (اختیاری - مثلاً http://127.0.0.1:10809)</span>
+            </div>
+
+            <div class="field">
+              <span class="field-label">پروکسی HTTP (اختیاری - مثلاً http://127.0.0.1:10809)</span>
               <input id="cfgProxy" type="text" placeholder="خالی = مستقیم یا پروکسی سیستم" />
-            </label>
+            </div>
+
             <label class="checkbox-row">
               <input id="cfgUseEnvProxy" type="checkbox" checked />
               <span>استفاده از پروکسی سیستم / متغیرهای محیطی</span>
             </label>
           </div>
 
-          <!-- Smart VAD & Windows Audio Note -->
-          <div class="setting-group full-span">
+          <div class="setting-group">
             <h3>🎧 تشخیص هوشمند پایان جمله (Smart VAD)</h3>
-            <div class="note-box">
-              💡 <strong>تنظیمات میکروفون و بلندگو داخل برنامه حذف شده است.</strong>
-              برنامه به‌صورت خودکار از <strong>دستگاه پیش‌فرض ویندوز (Playback / Recording)</strong> استفاده می‌کند.
-              برای تنظیم دقیق هندزفری، لپ‌تاپ و ویدیو چت، به تب <strong>«راهنما و ساند ویندوز»</strong> برو.
-              <br/>
-              ✅ حالت <strong>«رایگان بدون کلید»</strong> بدون نیاز به VPN و کلید API کار می‌کند.
-            </div>
+            <p class="small-note">
+              میکروفون و بلندگو از <strong>Default ویندوز</strong> خوانده می‌شود؛ برای تنظیم هندزفری و ویدیو چت به تب راهنما برو.
+            </p>
 
-            <div class="vad-grid">
-              <label>
-                <span>زمان مکث برای تشخیص پایان جمله: <strong id="hangVal">1.35</strong> ثانیه</span>
-                <input id="cfgSilenceHang" type="range" min="0.6" max="2.5" step="0.05" value="1.35" />
-              </label>
-              <label>
-                <span>حداکثر طول هر قطعه پیوسته: <strong id="maxSecVal">18</strong> ثانیه</span>
-                <input id="cfgMaxSec" type="range" min="8" max="30" step="1" value="18" />
-              </label>
-              <label class="checkbox-row">
-                <input id="cfgPauseDuringTts" type="checkbox" />
-                <span>مکث موقت میکروفون حین پخش صدا (اگر با اسپیکر بدون هندزفری هستی روشن کن)</span>
-              </label>
-            </div>
+            <label>
+              <span>زمان مکث برای تشخیص پایان جمله: <strong id="hangVal">1.35</strong> ثانیه</span>
+              <input id="cfgSilenceHang" type="range" min="0.6" max="2.5" step="0.05" value="1.35" />
+            </label>
+            <label>
+              <span>حداکثر طول هر قطعه پیوسته: <strong id="maxSecVal">18</strong> ثانیه</span>
+              <input id="cfgMaxSec" type="range" min="8" max="30" step="1" value="18" />
+            </label>
+            <label class="checkbox-row">
+              <input id="cfgPauseDuringTts" type="checkbox" />
+              <span>مکث موقت میکروفون حین پخش صدا (اگر با اسپیکر بدون هندزفری هستی روشن کن)</span>
+            </label>
           </div>
         </div>
 
@@ -199,12 +150,11 @@
           <div class="left-btns">
             <button id="btnSave" type="button" class="btn btn-green">💾 ذخیره تنظیمات</button>
           </div>
-          <button id="btnTestConn" type="button" class="btn btn-purple">🩺 تست اتصال و بررسی موتورها</button>
+          <button id="btnTestConn" type="button" class="btn btn-purple">🩺 تست سرویس‌های رایگان</button>
         </div>
       </div>
     </main>
 
-    <!-- Tab: Help & Windows Sound Guide -->
     <main id="tab-help" class="tab-panel">
       <div class="panel help-card">
         <h3>📘 راهنمای کامل تنظیمات صدای ویندوز + ویدیو چت</h3>
@@ -212,13 +162,12 @@
         <div class="help-steps">
           <p>
             <strong>۱) باز کردن پنجره Sound در ویندوز:</strong>
-            کلیدهای <code>Win + R</code> را بزن، تایپ کن <code>mmsys.cpl</code> و Enter بزن. (یا روی آیکون بلندگو در نوار وظیفه راست‌کلیک → Sounds)
+            کلیدهای <code>Win + R</code> را بزن، تایپ کن <code>mmsys.cpl</code> و Enter بزن.
           </p>
 
           <p>
             <strong>۲) تب Playback (پخش / خروجی):</strong>
-            باید <strong>هدست (Headphones)</strong> یا <strong>اسپیکر لپ‌تاپ (Speakers)</strong> که می‌خواهی صدای تماس و ترجمه از آن بیاید را با کلیک راست → <code>Set as Default Device</code> تیک سبز بزنی.
-            برای شنیدن صدای ویدیو چت و ترجمه فارسی خودت، هدست را پیش‌فرض پخش کن.
+            هدست یا اسپیکر لپ‌تاپ موردنظر را انتخاب و با راست‌کلیک <code>Set as Default Device</code> کن.
           </p>
 
           <div class="svg-box">
@@ -239,7 +188,7 @@
               <circle cx="50" cy="129" r="13" fill="#1e293b" stroke="#38bdf8"/>
               <text x="45" y="134" fill="#38bdf8" font-size="14">🎧</text>
               <text x="72" y="124" fill="#f8fafc" font-size="13" font-weight="bold">Headphones (Realtek / Headset)</text>
-              <text x="72" y="142" fill="#86efac" font-size="11">✓ Default Device — پیش‌فرض پخش (صدای تماس + ترجمه)</text>
+              <text x="72" y="142" fill="#86efac" font-size="11">✓ Default Device — پیش‌فرض پخش</text>
               <circle cx="330" cy="129" r="9" fill="#22c55e"/>
               <text x="325" y="133" fill="#fff" font-size="12" font-weight="bold">✓</text>
 
@@ -263,9 +212,9 @@
 
           <p>
             <strong>۳) تب Recording (ضبط / ورودی):</strong>
-            اینجا مشخص کن چه صدایی گرفته شود. دکمه راست‌کلیک روی فضای خالی → تیک <code>Show Disabled Devices</code> و <code>Show Disconnected Devices</code> را بزن.
-            <br/>• اگر می‌خواهی <strong>صدای فارسی خودت (F5)</strong> گرفته شود: <strong>میکروفون هدست</strong> را Default بگذار.
-            <br/>• اگر می‌خواهی <strong>صدای ترکمن از ویدیو چت (F4)</strong> گرفته شود: یا میکروفون لپ‌تاپ را پیش‌فرض کن (تا صدای اسپیکر را بشنود)، یا <code>Stereo Mix</code> را فعال و پیش‌فرض کن (صدای خروجی سیستم را مستقیم می‌گیرد).
+            راست‌کلیک روی فضای خالی → تیک <code>Show Disabled Devices</code> و <code>Show Disconnected Devices</code>.
+            <br/>• برای شنیدن صدای فارسی خودت: <strong>Microphone هدست</strong> را Default بگذار.
+            <br/>• برای شنیدن صدای ترکمن از ویدیو چت: <strong>Microphone لپ‌تاپ</strong> یا <strong>Stereo Mix</strong> را Default بگذار.
           </p>
 
           <div class="svg-box">
@@ -309,20 +258,10 @@
           </div>
 
           <p>
-            <strong>۴) سناریوی عملی با هندزفری + لپ‌تاپ در ویدیو چت:</strong>
-            <br/>• <strong>وقتی ترکمن حرف می‌زند (F4):</strong> صدای ترکمن از اسپیکر/هدست پخش می‌شود؛ اگر میکروفون پیش‌فرض <code>Stereo Mix</code> یا <code>میکروفون لپ‌تاپ</code> باشد، برنامه صدای ترکمن را می‌شنود و متن فارسی (و در صورت امکان صدای فارسی) می‌دهد.
-            <br/>• <strong>وقتی تو فارسی حرف می‌زنی (F5):</strong> میکروفون هدست را ورودی کن؛ برنامه فارسی تو را می‌گیرد، به ترکمنی ترجمه می‌کند و TTS ترکمنی را از خروجی پیش‌فرض پخش می‌کند.
-            <br/>• برای اینکه صدای TTS ترکمنی وارد ویدیو چت شود (تا طرف مقابل بشنود): در نرم‌افزار ویدیو چت (تلگرام/واتساپ/گوگل میت) یا از <strong>Virtual Audio Cable / Stereo Mix</strong> استفاده کن، یا میکروفون تماس را روی دستگاه پخش/ضبطی بگذار که هم صدای تو و هم صدای ترجمه را بگیرد.
-          </p>
-
-          <p>
-            <strong>۵) حالت رایگان بدون کلید:</strong>
-            در تب تنظیمات، گزینه‌ی موتور روی <code>رایگان بدون کلید (پیش‌فرض)</code> باشد. نیازی به کلید Groq یا Gemini و نیازی به VPN نیست.
-            تشخیص صدا با Google Speech رایگان، ترجمه با Google Translate / MyMemory رایگان و گوینده با Edge TTS رایگان انجام می‌شود.
-          </p>
-
-          <p>
-            <strong>۶) اگر صدا پخش نشد:</strong> برنامه همیشه متن ترجمه را می‌نویسد؛ فقط مطمئن شو خروجی پیش‌فرض ویندوز در تب Playback روی هدست/اسپیکر فعال است و صدای آن Mute نیست.
+            <strong>۴) سناریوی هندزفری + لپ‌تاپ در ویدیو چت:</strong>
+            <br/>• برای صحبت خودت (F5): میکروفون هدست را ورودی کن.
+            <br/>• برای شنیدن ترکمن (F4): میکروفون لپ‌تاپ یا Stereo Mix را ورودی کن تا صدای تماس را بگیرد.
+            <br/>• خروجی پخش پیش‌فرض ویندوز هر جایی باشد که می‌خواهی صدای ترجمه و تماس از آن بیاید.
           </p>
         </div>
       </div>
