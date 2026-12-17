@@ -48,6 +48,8 @@ except Exception as e:
     HAS_VOSK = False
     VOSK_IMPORT_ERR = repr(e)
 
+_VOSK_MODELS = {}
+
 
 APP_TITLE = "VoiceBridge Studio Pro — مترجم هم‌زمان صوتی ترکمنی ↔ فارسی"
 CONFIG_PATH = Path.home() / ".voicebridge_studio_pro.json"
@@ -255,7 +257,8 @@ def build_opener(cfg: dict):
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def http_raw(method: str, url: str, cfg: dict, data: bytes | None = None, headers: dict | None = None, timeout: int = 30):
+def http_raw(method: str, url: str, cfg: dict, data: bytes | None = None,
+             headers: dict | None = None, timeout: int = 30):
     opener = build_opener(cfg)
     req_headers = {
         "User-Agent": BROWSER_USER_AGENT,
@@ -313,7 +316,6 @@ def _ensure_vosk_model(lang: str) -> str | None:
     if model_dir.exists() and any(model_dir.iterdir()):
         return str(model_dir)
 
-    # maybe already extracted with different suffix
     for cand in VOSK_MODEL_DIR.glob(f"vosk-model-small-{lang}*"):
         if cand.is_dir() and any(cand.iterdir()):
             return str(cand)
@@ -346,7 +348,12 @@ def vosk_transcribe_pcm(audio: np.ndarray, sample_rate: int, lang: str) -> str:
         raise RuntimeError(f"مدل آفلاین {lang} دانلود نشد (اینترنت/فیلتر بررسی شود).")
     audio_16k = resample_array(audio, sample_rate, 16000)
     pcm = (np.clip(audio_16k, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
-    model = vosk.Model(model_path)
+
+    model = _VOSK_MODELS.get(model_path)
+    if model is None:
+        model = vosk.Model(model_path)
+        _VOSK_MODELS[model_path] = model
+
     rec = vosk.KaldiRecognizer(model, 16000)
     rec.AcceptWaveform(pcm)
     result = json.loads(rec.FinalResult())
@@ -374,7 +381,6 @@ def translate_text_free(text: str, direction: str, cfg: dict) -> str:
             "Preserve emotion and warmth. Output ONLY the Turkmen translation."
         )
 
-    # 1) Pollinations AI
     try:
         payload = {
             "model": "openai",
@@ -391,7 +397,6 @@ def translate_text_free(text: str, direction: str, cfg: dict) -> str:
     except Exception as e:
         log_exception("pollinations_translate", e)
 
-    # 2) Google Translate unofficial
     try:
         q = urllib.parse.urlencode({"client": "gtx", "sl": sl, "tl": tl, "dt": "t", "q": text})
         data = http_json("GET", f"https://translate.googleapis.com/translate_a/single?{q}", cfg, timeout=15)
@@ -402,7 +407,6 @@ def translate_text_free(text: str, direction: str, cfg: dict) -> str:
     except Exception as e:
         log_exception("google_translate", e)
 
-    # 3) MyMemory
     try:
         q = urllib.parse.urlencode({"q": text, "langpair": f"{sl}|{tl}"})
         data = http_json("GET", f"https://api.mymemory.translated.net/get?{q}", cfg, timeout=15)
@@ -448,7 +452,6 @@ def edge_tts_pcm(text: str, voice: str, rate: str = "-5%") -> tuple[np.ndarray, 
 
 
 def google_tts_pcm(text: str, target_lang: str = "tr") -> tuple[np.ndarray, int]:
-    """TTS رایگان گوگل بدون محدودیت ۴۵ ثانیه، مناسب ایران"""
     if sf is None:
         raise RuntimeError("soundfile نصب نیست.")
     chunks = [text[i:i + 180] for i in range(0, len(text), 180)] or [text]
@@ -628,7 +631,8 @@ class VoiceBridgeEngine:
 
         def _try_open(device, sr):
             bs = max(400, int(sr * 0.05))
-            stream = sd.InputStream(samplerate=sr, channels=1, dtype="float32", device=device, blocksize=bs, callback=_cb)
+            stream = sd.InputStream(samplerate=sr, channels=1, dtype="float32",
+                                    device=device, blocksize=bs, callback=_cb)
             stream.start()
             return stream, sr
 
@@ -747,7 +751,6 @@ class VoiceBridgeEngine:
         if pause_mic:
             self._paused_for_tts = True
         try:
-            # ۱) اولویت اول: Edge TTS عصبی (انسانی و آهنگین، بدون محدودیت)
             try:
                 edge_voice = (self.cfg.get("edge_voice") or "tr-TR-EmelNeural").strip()
                 rate = (self.cfg.get("tts_rate") or "-5%").strip()
@@ -757,7 +760,6 @@ class VoiceBridgeEngine:
             except Exception as e:
                 log_exception("edge_tts_primary_failed", e)
 
-            # ۲) اولویت دوم: Google TTS (طبیعی، بدون سقف ۴۵ ثانیه، سازگار با ایران)
             try:
                 lang = "fa" if mode == "tk_to_fa" else "tr"
                 samples, sr = google_tts_pcm(text, target_lang=lang)
@@ -766,7 +768,6 @@ class VoiceBridgeEngine:
             except Exception as e:
                 log_exception("google_tts_secondary_failed", e)
 
-            # ۳) اولویت سوم: Pollinations AI Audio (فقط در صورت انتخاب دستی یا عدم محدودیت)
             try:
                 voice = (self.cfg.get("ai_voice") or "nova").strip()
                 samples, sr = synthesize_ai_voice(text, voice, self.cfg)
@@ -791,7 +792,7 @@ class VoiceBridgeEngine:
 
         try:
             samples, sr = edge_tts_pcm("Merhaba", "tr-TR-EmelNeural", "-5%")
-            results.append(f"✅ صدای عصبی Edge (آهنگین و انسانی) متصل است ({len(samples)/sr:.1f} ثانیه)")
+            results.append(f"✅ صدای عصبی Edge متصل است ({len(samples)/sr:.1f} ثانیه)")
         except Exception as e:
             results.append(f"❌ صدای عصبی Edge: {e}")
 
