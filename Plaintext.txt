@@ -1,0 +1,7 @@
+sounddevice
+soundfile
+numpy
+edge-tts>=7.0.2
+pywebview
+vosk
+cffi

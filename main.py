@@ -1,7 +1,6 @@
 import asyncio
 import base64
 from collections import deque
-import concurrent.futures
 import http.server
 import io
 import json
@@ -37,20 +36,17 @@ except Exception:
     edge_tts = None
 
 try:
-    import pyttsx3
-except Exception:
-    pyttsx3 = None
-
-try:
     import soundfile as sf
 except Exception:
     sf = None
 
+VOSK_IMPORT_ERR = ""
 try:
     import vosk
     HAS_VOSK = True
-except Exception:
+except Exception as e:
     HAS_VOSK = False
+    VOSK_IMPORT_ERR = repr(e)
 
 
 APP_TITLE = "VoiceBridge Studio Pro — مترجم هم‌زمان صوتی ترکمنی ↔ فارسی"
@@ -58,7 +54,6 @@ CONFIG_PATH = Path.home() / ".voicebridge_studio_pro.json"
 DEBUG_LOG_PATH = Path.home() / ".voicebridge_studio_pro_debug.log"
 VOSK_MODEL_DIR = Path.home() / ".voicebridge_vosk_models"
 MAX_LOG_BYTES = 2 * 1024 * 1024
-MAX_HISTORY = 20
 
 try:
     socket.setdefaulttimeout(15)
@@ -74,10 +69,12 @@ AI_VOICES = [
 ]
 
 EDGE_TTS_VOICES = [
-    {"id": "tr-TR-EmelNeural", "label": "Emel (زن - پشتیبان عصبی)"},
-    {"id": "tr-TR-AhmetNeural", "label": "Ahmet (مرد - پشتیبان عصبی)"},
-    {"id": "fa-IR-DilaraNeural", "label": "دلارا (زن فارسی - پشتیبان)"},
-    {"id": "fa-IR-FaridNeural", "label": "فرید (مرد فارسی - پشتیبان)"},
+    {"id": "tr-TR-EmelNeural", "label": "Emel (زن - عصبی، گرم و آهنگین)"},
+    {"id": "tr-TR-AhmetNeural", "label": "Ahmet (مرد - عصبی، رسا و طبیعی)"},
+    {"id": "az-AZ-BanuNeural", "label": "Banu (زن - آذری/ترک)"},
+    {"id": "az-AZ-BabekNeural", "label": "Babek (مرد - آذری/ترک)"},
+    {"id": "fa-IR-DilaraNeural", "label": "دلارا (زن فارسی - عصبی)"},
+    {"id": "fa-IR-FaridNeural", "label": "فرید (مرد فارسی - عصبی)"},
 ]
 
 BROWSER_USER_AGENT = (
@@ -158,7 +155,7 @@ def load_config() -> dict:
         "provider_mode": "free_ai",
         "ai_voice": "nova",
         "edge_voice": "tr-TR-EmelNeural",
-        "tts_rate": "+0%",
+        "tts_rate": "-5%",
         "proxy_url": "",
         "use_env_proxy": True,
         "mic_tk_device": "",
@@ -292,18 +289,6 @@ def http_json(method: str, url: str, cfg: dict, payload: dict | None = None, tim
     return json.loads(txt) if txt else {}
 
 
-def numpy_to_wav_bytes(audio: np.ndarray, sample_rate: int) -> bytes:
-    audio = np.nan_to_num(audio, nan=0.0, posinf=1.0, neginf=-1.0)
-    pcm = (np.clip(audio, -1.0, 1.0) * 32767.0).astype(np.int16)
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(pcm.tobytes())
-    return buf.getvalue()
-
-
 def resample_array(audio: np.ndarray, sr_in: int, sr_out: int) -> np.ndarray:
     if sr_in == sr_out or len(audio) == 0:
         return audio
@@ -317,25 +302,37 @@ def _ensure_vosk_model(lang: str) -> str | None:
     if not HAS_VOSK:
         return None
     VOSK_MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    model_dir = VOSK_MODEL_DIR / f"vosk-model-small-{lang}"
+    specs = {
+        "fa": ("vosk-model-small-fa-0.5.zip", "vosk-model-small-fa-0.5"),
+        "tr": ("vosk-model-small-tr-0.3.zip", "vosk-model-small-tr-0.3"),
+    }
+    zip_name, folder_name = specs.get(lang, ("", ""))
+    if not zip_name:
+        return None
+    model_dir = VOSK_MODEL_DIR / folder_name
     if model_dir.exists() and any(model_dir.iterdir()):
         return str(model_dir)
-    urls = {
-        "fa": "https://alphacephei.com/vosk/models/vosk-model-small-fa-0.5.zip",
-        "tr": "https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip",
-    }
-    url = urls.get(lang)
-    if not url:
-        return None
+
+    # maybe already extracted with different suffix
+    for cand in VOSK_MODEL_DIR.glob(f"vosk-model-small-{lang}*"):
+        if cand.is_dir() and any(cand.iterdir()):
+            return str(cand)
+
+    url = f"https://alphacephei.com/vosk/models/{zip_name}"
     try:
-        log_debug(f"Downloading Vosk model {lang}...")
-        tmp_zip = VOSK_MODEL_DIR / f"vosk_{lang}.zip"
-        urllib.request.urlretrieve(url, tmp_zip)
+        log_debug(f"Downloading Vosk {lang}: {url}")
+        tmp_zip = VOSK_MODEL_DIR / f"tmp_{uuid.uuid4().hex[:6]}_{zip_name}"
+        req = urllib.request.Request(url, headers={"User-Agent": BROWSER_USER_AGENT})
+        with urllib.request.urlopen(req, timeout=120) as r, open(tmp_zip, "wb") as f:
+            f.write(r.read())
         with zipfile.ZipFile(tmp_zip, "r") as zf:
             zf.extractall(VOSK_MODEL_DIR)
         tmp_zip.unlink(missing_ok=True)
         if model_dir.exists():
             return str(model_dir)
+        for cand in VOSK_MODEL_DIR.glob(f"vosk-model-small-{lang}*"):
+            if cand.is_dir():
+                return str(cand)
     except Exception as e:
         log_exception(f"vosk_download_{lang}", e)
     return None
@@ -343,10 +340,10 @@ def _ensure_vosk_model(lang: str) -> str | None:
 
 def vosk_transcribe_pcm(audio: np.ndarray, sample_rate: int, lang: str) -> str:
     if not HAS_VOSK:
-        raise RuntimeError("کتابخانه Vosk نصب نیست.")
+        raise RuntimeError(f"کتابخانه Vosk نصب نیست ({VOSK_IMPORT_ERR})")
     model_path = _ensure_vosk_model(lang)
     if not model_path:
-        raise RuntimeError(f"مدل آفلاین {lang} دانلود نشد.")
+        raise RuntimeError(f"مدل آفلاین {lang} دانلود نشد (اینترنت/فیلتر بررسی شود).")
     audio_16k = resample_array(audio, sample_rate, 16000)
     pcm = (np.clip(audio_16k, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
     model = vosk.Model(model_path)
@@ -366,18 +363,18 @@ def translate_text_free(text: str, direction: str, cfg: dict) -> str:
     if direction == "tk_to_fa":
         sl, tl = "tk", "fa"
         sys_prompt = (
-            "You are a warm, expressive interpreter. Translate Turkmen to natural, fluent, "
-            "everyday spoken Persian with emotion and warmth. Output ONLY the Persian translation."
+            "You are a warm, expressive simultaneous interpreter from Turkmen to spoken Persian. "
+            "Translate naturally with emotion and conversational warmth. Output ONLY the Persian translation."
         )
     else:
         sl, tl = "fa", "tk"
         sys_prompt = (
-            "You are a warm, expressive interpreter. Translate Persian to natural, everyday Turkmen "
-            "using standard Latin Turkmen orthography (ä, ö, ü, ý, ž, ş, ç, ň). "
+            "You are a warm, expressive simultaneous interpreter from Persian to spoken Turkmen "
+            "(Latin Turkmen orthography: ä, ö, ü, ý, ž, ş, ç, ň). "
             "Preserve emotion and warmth. Output ONLY the Turkmen translation."
         )
 
-    # ۱) Pollinations AI (رایگان، بدون کلید، هوش مصنوعی واقعی)
+    # 1) Pollinations AI
     try:
         payload = {
             "model": "openai",
@@ -394,7 +391,7 @@ def translate_text_free(text: str, direction: str, cfg: dict) -> str:
     except Exception as e:
         log_exception("pollinations_translate", e)
 
-    # ۲) Google Translate غیررسمی (رایگان)
+    # 2) Google Translate unofficial
     try:
         q = urllib.parse.urlencode({"client": "gtx", "sl": sl, "tl": tl, "dt": "t", "q": text})
         data = http_json("GET", f"https://translate.googleapis.com/translate_a/single?{q}", cfg, timeout=15)
@@ -405,7 +402,7 @@ def translate_text_free(text: str, direction: str, cfg: dict) -> str:
     except Exception as e:
         log_exception("google_translate", e)
 
-    # ۳) MyMemory (رایگان)
+    # 3) MyMemory
     try:
         q = urllib.parse.urlencode({"q": text, "langpair": f"{sl}|{tl}"})
         data = http_json("GET", f"https://api.mymemory.translated.net/get?{q}", cfg, timeout=15)
@@ -418,32 +415,22 @@ def translate_text_free(text: str, direction: str, cfg: dict) -> str:
     raise RuntimeError("ترجمه رایگان در دسترس نیست؛ اتصال اینترنت را بررسی کنید.")
 
 
-def synthesize_ai_voice(text: str, voice: str, cfg: dict) -> tuple[np.ndarray, int]:
-    """گوینده انسانی/آهنگین رایگان با Pollinations AI Audio (بدون کلید)"""
-    prompt = f"Speak in a warm, melodic, deeply human and expressive voice: {text}"
-    q = urllib.parse.urlencode({"model": "openai-audio", "voice": voice})
-    url = f"https://text.pollinations.ai/{urllib.parse.quote(prompt)}?{q}"
-    _, raw, _ = http_raw("GET", url, cfg, timeout=45)
-    if not raw or len(raw) < 500:
-        raise RuntimeError("پاسخ صوتی AI خالی بود.")
-    if sf is None:
-        raise RuntimeError("soundfile برای خواندن صدای AI نصب نیست.")
-    data, sr = sf.read(io.BytesIO(raw), dtype="float32")
-    if data.size == 0:
-        raise RuntimeError("صدای AI خالی بود.")
-    return data, sr
-
-
 def turkmen_to_natural_phonetics(text: str) -> str:
-    table = {"Ý": "Y", "ý": "y", "Ä": "E", "ä": "e", "Ň": "N", "ň": "ng", "Ž": "J", "ž": "j", "W": "V", "w": "v", "Y": "I", "y": "ı"}
+    table = {
+        "Ý": "Y", "ý": "y", "Ä": "E", "ä": "e",
+        "Ň": "N", "ň": "ng", "Ž": "J", "ž": "j",
+        "W": "V", "w": "v", "Y": "I", "y": "ı",
+        "ş": "sh", "Ş": "Sh", "ç": "ch", "Ç": "Ch",
+        "ö": "ö", "Ö": "Ö", "ü": "ü", "Ü": "Ü",
+    }
     return "".join(table.get(ch, ch) for ch in text)
 
 
-def edge_tts_pcm(text: str, voice: str, rate: str) -> tuple[np.ndarray, int]:
+def edge_tts_pcm(text: str, voice: str, rate: str = "-5%") -> tuple[np.ndarray, int]:
     if edge_tts is None or sf is None:
-        raise RuntimeError("Edge TTS در دسترس نیست.")
+        raise RuntimeError("Edge TTS یا soundfile در دسترس نیست.")
     phonetic = turkmen_to_natural_phonetics(text)
-    tmp_mp3 = os.path.join(tempfile.gettempdir(), f"vb_{uuid.uuid4().hex[:8]}.mp3")
+    tmp_mp3 = os.path.join(tempfile.gettempdir(), f"vb_edge_{uuid.uuid4().hex[:8]}.mp3")
 
     async def _synth():
         comm = edge_tts.Communicate(phonetic, voice, rate=rate)
@@ -455,6 +442,50 @@ def edge_tts_pcm(text: str, voice: str, rate: str) -> tuple[np.ndarray, int]:
         os.remove(tmp_mp3)
     except Exception:
         pass
+    if data.size == 0:
+        raise RuntimeError("صدای Edge خالی بود.")
+    return data, sr
+
+
+def google_tts_pcm(text: str, target_lang: str = "tr") -> tuple[np.ndarray, int]:
+    """TTS رایگان گوگل بدون محدودیت ۴۵ ثانیه، مناسب ایران"""
+    if sf is None:
+        raise RuntimeError("soundfile نصب نیست.")
+    chunks = [text[i:i + 180] for i in range(0, len(text), 180)] or [text]
+    all_audio = []
+    sr_out = 24000
+    for ch in chunks:
+        q = urllib.parse.urlencode({
+            "ie": "UTF-8",
+            "client": "tw-ob",
+            "tl": target_lang,
+            "q": ch,
+        })
+        url = f"https://translate.google.com/translate_tts?{q}"
+        _, raw, _ = http_raw("GET", url, {}, timeout=20)
+        if not raw or len(raw) < 200:
+            continue
+        data, sr = sf.read(io.BytesIO(raw), dtype="float32")
+        if sr != sr_out:
+            data = resample_array(data, sr, sr_out)
+        all_audio.append(data)
+    if not all_audio:
+        raise RuntimeError("Google TTS پاسخ صوتی نداد.")
+    return np.concatenate(all_audio), sr_out
+
+
+def synthesize_ai_voice(text: str, voice: str, cfg: dict) -> tuple[np.ndarray, int]:
+    prompt = f"Speak in a warm, melodic, human expressive voice: {text}"
+    q = urllib.parse.urlencode({"model": "openai-audio", "voice": voice})
+    url = f"https://text.pollinations.ai/{urllib.parse.quote(prompt)}?{q}"
+    _, raw, _ = http_raw("GET", url, cfg, timeout=45)
+    if not raw or len(raw) < 500:
+        raise RuntimeError("پاسخ صوتی AI خالی بود.")
+    if sf is None:
+        raise RuntimeError("soundfile نصب نیست.")
+    data, sr = sf.read(io.BytesIO(raw), dtype="float32")
+    if data.size == 0:
+        raise RuntimeError("صدای AI خالی بود.")
     return data, sr
 
 
@@ -716,28 +747,34 @@ class VoiceBridgeEngine:
         if pause_mic:
             self._paused_for_tts = True
         try:
-            voice = (self.cfg.get("ai_voice") or "nova").strip()
-            try:
-                samples, sr = synthesize_ai_voice(text, voice, self.cfg)
-                self.player.play_samples(samples, sr, spk_label)
-                return
-            except Exception as e:
-                log_exception("ai_tts_fallback_edge", e)
-
+            # ۱) اولویت اول: Edge TTS عصبی (انسانی و آهنگین، بدون محدودیت)
             try:
                 edge_voice = (self.cfg.get("edge_voice") or "tr-TR-EmelNeural").strip()
-                rate = (self.cfg.get("tts_rate") or "+0%").strip()
+                rate = (self.cfg.get("tts_rate") or "-5%").strip()
                 samples, sr = edge_tts_pcm(text, edge_voice, rate)
                 self.player.play_samples(samples, sr, spk_label)
                 return
             except Exception as e:
-                log_exception("edge_tts_fallback_pyttsx3", e)
+                log_exception("edge_tts_primary_failed", e)
 
-            if pyttsx3 is not None:
-                engine = pyttsx3.init()
-                engine.say(text)
-                engine.runAndWait()
-                engine.stop()
+            # ۲) اولویت دوم: Google TTS (طبیعی، بدون سقف ۴۵ ثانیه، سازگار با ایران)
+            try:
+                lang = "fa" if mode == "tk_to_fa" else "tr"
+                samples, sr = google_tts_pcm(text, target_lang=lang)
+                self.player.play_samples(samples, sr, spk_label)
+                return
+            except Exception as e:
+                log_exception("google_tts_secondary_failed", e)
+
+            # ۳) اولویت سوم: Pollinations AI Audio (فقط در صورت انتخاب دستی یا عدم محدودیت)
+            try:
+                voice = (self.cfg.get("ai_voice") or "nova").strip()
+                samples, sr = synthesize_ai_voice(text, voice, self.cfg)
+                self.player.play_samples(samples, sr, spk_label)
+                return
+            except Exception as e:
+                log_exception("pollinations_audio_failed", e)
+                self.emit("status", {"text": "⚠️ هر سه موتور صدا در دسترس نبودند (شبکه/فیلتر را بررسی کنید)"})
         finally:
             if pause_mic:
                 time.sleep(0.15)
@@ -745,17 +782,30 @@ class VoiceBridgeEngine:
 
     def test_connection(self) -> dict:
         results = []
+
         try:
             out = translate_text_free("سلام دنیا", "fa_to_tk", self.cfg)
-            results.append(f"✅ هوش مصنوعی ترجمه رایگان متصل است ({out[:25]}...)")
+            results.append(f"✅ ترجمه رایگان متصل است ({out[:25]}...)")
         except Exception as e:
             results.append(f"❌ ترجمه رایگان: {e}")
+
         try:
-            samples, sr = synthesize_ai_voice("Merhaba", "nova", self.cfg)
-            results.append(f"✅ گوینده انسانی AI متصل است ({len(samples)/sr:.1f} ثانیه)")
+            samples, sr = edge_tts_pcm("Merhaba", "tr-TR-EmelNeural", "-5%")
+            results.append(f"✅ صدای عصبی Edge (آهنگین و انسانی) متصل است ({len(samples)/sr:.1f} ثانیه)")
         except Exception as e:
-            results.append(f"⚠️ گوینده AI: {e} (از Edge عصبی استفاده می‌شود)")
-        results.append("✅ Vosk آفلاین آماده است" if HAS_VOSK else "⚠️ Vosk نصب نیست")
+            results.append(f"❌ صدای عصبی Edge: {e}")
+
+        try:
+            samples, sr = google_tts_pcm("Merhaba", "tr")
+            results.append(f"✅ صدای پشتیبان Google متصل است ({len(samples)/sr:.1f} ثانیه)")
+        except Exception as e:
+            results.append(f"⚠️ صدای پشتیبان Google: {e}")
+
+        if HAS_VOSK:
+            results.append("✅ کتابخانه Vosk نصب است (تشخیص گفتار آفلاین فعال)")
+        else:
+            results.append(f"❌ کتابخانه Vosk نصب نیست: {VOSK_IMPORT_ERR}")
+
         return {"ok": True, "message": "\n".join(results)}
 
     def refresh_devices(self) -> dict:
