@@ -1,894 +1,802 @@
-import asyncio
-from collections import deque
-import concurrent.futures
-import http.server
-import io
-import json
-import os
-from pathlib import Path
-import queue
-import socket
-import socketserver
+import random
 import sys
-import tempfile
 import threading
-import time
-import traceback
-import urllib.error
-import urllib.parse
-import urllib.request
-import uuid
-import wave
-import webbrowser
 
-import numpy as np
-import sounddevice as sd
-
-try:
-    import webview
-except Exception:
-    webview = None
-
-try:
-    import edge_tts
-except Exception:
-    edge_tts = None
-
-try:
-    import pyttsx3
-except Exception:
-    pyttsx3 = None
-
-try:
-    import soundfile as sf
-except Exception:
-    sf = None
-
-try:
-    import speech_recognition as sr
-except Exception:
-    sr = None
-
-
-APP_TITLE = "VoiceBridge Studio Pro — مترجم هم‌زمان صوتی ترکمنی ↔ فارسی"
-CONFIG_PATH = Path.home() / ".voicebridge_studio_pro.json"
-DEBUG_LOG_PATH = Path.home() / ".voicebridge_studio_pro_debug.log"
-
-try:
-    socket.setdefaulttimeout(15)
-except Exception:
-    pass
-
-EDGE_TTS_VOICES = [
-    {"id": "tr-TR-EmelNeural", "label": "Emel (زن - ترکمنی/ترکی)"},
-    {"id": "tr-TR-AhmetNeural", "label": "Ahmet (مرد - ترکمنی/ترکی)"},
-    {"id": "az-AZ-BanuNeural", "label": "Banu (زن - آذری/ترک)"},
-    {"id": "az-AZ-BabekNeural", "label": "Babek (مرد - آذری/ترک)"},
-]
-
-PERSIAN_VOICES = ["fa-IR-DilaraNeural", "fa-IR-FaridNeural"]
-
-BROWSER_USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/126.0.0.0 Safari/537.36"
+from PyQt6.QtCore import Qt, QTimer, QPointF, pyqtSignal
+from PyQt6.QtGui import (
+    QPainter, QColor, QPen, QFont, QPolygonF, QShortcut, QKeySequence,
+)
+from PyQt6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
+    QLabel, QPushButton, QTextEdit, QScrollArea, QComboBox, QLineEdit,
+    QSlider, QCheckBox, QTabWidget, QFrame, QSizePolicy, QMessageBox,
 )
 
+from engine import VoiceBridgeEngine, EDGE_TTS_VOICES
 
-def log_debug(msg: str) -> None:
-    try:
-        line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n"
-        with open(DEBUG_LOG_PATH, "a", encoding="utf-8") as f:
-            f.write(line)
-    except Exception:
-        pass
+# ============================================================
+# استایل‌های سراسری (QSS - داخل خود پایتون)
+# ============================================================
+QSS = """
+QMainWindow, QWidget#root {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 #081124, stop:0.55 #060a16, stop:1 #03060e);
+    color: #f1f5f9;
+}
+QFrame[isPanel="true"] {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 #131e36, stop:1 #0b1224);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 16px;
+}
+QPushButton {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #0ea5e9, stop:1 #0284c7);
+    color: white;
+    border: none;
+    border-radius: 10px;
+    padding: 8px 16px;
+    font-weight: 700;
+    font-size: 13px;
+}
+QPushButton:hover { background: #38bdf8; }
+QPushButton:pressed { background: #0369a1; padding-top: 10px; }
+QPushButton[kind="purple"] {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #9333ea, stop:1 #7c3aed);
+}
+QPushButton[kind="purple"]:hover { background: #a855f7; }
+QPushButton[kind="green"] {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #22c55e, stop:1 #16a34a);
+}
+QPushButton[kind="green"]:hover { background: #34d399; }
+QPushButton[kind="danger"] {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f87171, stop:1 #dc2626);
+}
+QPushButton[kind="danger"]:hover { background: #ef4444; }
+QPushButton[kind="ghost"] {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #334155, stop:1 #1e293b);
+    color: #e2e8f0;
+}
+QPushButton[kind="ghost"]:hover { background: #475569; }
+QTextEdit {
+    background: #050a16;
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 10px;
+    padding: 10px;
+    font-size: 13px;
+}
+QComboBox, QLineEdit {
+    background: #040914;
+    color: #f1f5f9;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 9px;
+    padding: 7px 10px;
+    font-size: 13px;
+}
+QComboBox::drop-down { border: none; width: 22px; }
+QComboBox::down-arrow { image: none; color: #38bdf8; }
+QComboBox QAbstractItemView {
+    background: #0b1326;
+    color: #e2e8f0;
+    border: 1px solid rgba(56, 189, 248, 0.5);
+    selection-background-color: #102a43;
+    selection-color: #38bdf8;
+    outline: none;
+}
+QTabBar::tab {
+    background: #070d1d;
+    color: #94a3b8;
+    padding: 8px 16px;
+    border-radius: 8px;
+    margin: 2px;
+    font-weight: 700;
+    font-size: 13px;
+}
+QTabBar::tab:selected {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3b82f6, stop:1 #7c3aed);
+    color: white;
+}
+QTabBar::tab:hover:!selected { color: #f1f5f9; }
+QTabWidget::pane { border: none; top: -2px; }
+QScrollArea { border: none; background: transparent; }
+QLabel { color: #cbd5e1; font-size: 13px; }
+QSlider::groove:horizontal {
+    height: 8px; background: #0b1428; border-radius: 4px;
+}
+QSlider::handle:horizontal {
+    background: #38bdf8; width: 18px; height: 18px;
+    margin: -6px 0; border-radius: 9px;
+}
+QSlider::sub-page:horizontal {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0ea5e9, stop:1 #7c3aed);
+    border-radius: 4px;
+}
+QCheckBox { color: #cbd5e1; spacing: 8px; }
+QCheckBox::indicator {
+    width: 18px; height: 18px;
+    background: #040914; border: 1px solid #475569; border-radius: 4px;
+}
+QCheckBox::indicator:checked { background: #38bdf8; border-color: #38bdf8; }
+QScrollBar:vertical {
+    background: #040812; width: 10px; border-radius: 5px; margin: 0;
+}
+QScrollBar::handle:vertical {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #38bdf8, stop:1 #a855f7);
+    border-radius: 5px; min-height: 30px;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }
+"""
 
-
-def log_exception(context: str, exc: BaseException) -> None:
-    tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-    log_debug(f"EXCEPTION in {context}: {exc!r}\n{tb}")
-
-
-def show_error_dialog(title: str, message: str) -> None:
-    try:
-        import ctypes
-        ctypes.windll.user32.MessageBoxW(0, message, title, 0x10)
-    except Exception:
-        print(f"{title}: {message}", file=sys.stderr)
-
-
-def _candidate_roots() -> list[Path]:
-    roots: list[Path] = []
-    try:
-        if getattr(sys, "_MEIPASS", None):
-            roots.append(Path(sys._MEIPASS))
-    except Exception:
-        pass
-    try:
-        if getattr(sys, "frozen", False):
-            roots.append(Path(sys.executable).resolve().parent)
-    except Exception:
-        pass
-    roots.append(Path(__file__).resolve().parent)
-
-    seen, out = set(), []
-    for r in roots:
-        try:
-            key = str(r.resolve())
-        except Exception:
-            key = str(r)
-        if key not in seen:
-            seen.add(key)
-            out.append(r)
-    return out
-
-
-def find_web_dir() -> Path | None:
-    for root in _candidate_roots():
-        for sub in ("web", "."):
-            try:
-                d = (root / sub).resolve()
-                if (d / "index.html").is_file():
-                    return d
-            except Exception:
-                continue
-    return None
-
-
-def load_config() -> dict:
-    defaults = {
-        "edge_voice": "tr-TR-EmelNeural",
-        "tts_rate": "+0%",
-        "proxy_url": "",
-        "use_env_proxy": True,
-        "silence_threshold": 0.004,
-        "silence_hang": 1.35,
-        "max_utterance_sec": 18.0,
-        "pause_mic_during_tts": False,
-        "play_fa_tts": True,
-    }
-    if CONFIG_PATH.exists():
-        try:
-            data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                for k in defaults:
-                    if k in data:
-                        defaults[k] = data[k]
-        except Exception as e:
-            log_exception("load_config", e)
-
-    try:
-        defaults["silence_threshold"] = max(0.001, min(0.05, float(defaults.get("silence_threshold", 0.004))))
-    except Exception:
-        defaults["silence_threshold"] = 0.004
-    return defaults
-
-
-def save_config(cfg: dict) -> None:
-    try:
-        CONFIG_PATH.write_text(
-            json.dumps(cfg, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-    except Exception as e:
-        log_exception("save_config", e)
-
-
-def get_default_input_samplerate() -> int:
-    try:
-        dev_in = sd.default.device[0] if isinstance(sd.default.device, (list, tuple)) else None
-        info = sd.query_devices(dev_in if dev_in is not None else None)
-        sr_val = int(round(float(info.get("default_samplerate", 48000))))
-        return max(8000, min(96000, sr_val))
-    except Exception:
-        return 48000
-
-
-def resample_audio(audio: np.ndarray, orig_sr: int, target_sr: int = 16000) -> np.ndarray:
-    if audio.size == 0:
-        return audio
-    if orig_sr == target_sr or orig_sr <= 0 or audio.size < 2:
-        return audio.astype(np.float32)
-    duration = audio.size / float(orig_sr)
-    n_out = max(1, int(round(duration * target_sr)))
-    x_old = np.linspace(0.0, 1.0, audio.size, dtype=np.float64)
-    x_new = np.linspace(0.0, 1.0, n_out, dtype=np.float64)
-    return np.interp(x_new, x_old, audio.astype(np.float64)).astype(np.float32)
-
-
-def build_opener(cfg: dict):
-    proxy_url = (cfg.get("proxy_url") or "").strip()
-    use_env = bool(cfg.get("use_env_proxy", True))
-
-    if proxy_url:
-        if proxy_url.lower().startswith("socks"):
-            return urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        if "://" not in proxy_url:
-            proxy_url = "http://" + proxy_url
-        handlers = {"http": proxy_url, "https": proxy_url}
-        return urllib.request.build_opener(urllib.request.ProxyHandler(handlers))
-
-    if use_env:
-        env_https = (os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or "").strip()
-        env_http = (os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or "").strip()
-        if env_https.lower().startswith("socks") or env_http.lower().startswith("socks"):
-            return urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        return urllib.request.build_opener(urllib.request.ProxyHandler())
-
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+BTN_CYAN = "kind"
+BTN_PURPLE = "purple"
+BTN_DANGER = "danger"
 
 
-def http_request(method: str, url: str, cfg: dict, timeout: int = 20):
-    opener = build_opener(cfg)
-    req = urllib.request.Request(
-        url=url,
-        headers={
-            "User-Agent": BROWSER_USER_AGENT,
-            "Accept": "*/*",
-            "Accept-Language": "fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7",
-        },
-        method=method,
-    )
-    try:
-        with opener.open(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            try:
-                return resp.status, json.loads(raw) if raw else {}
-            except Exception:
-                return resp.status, raw
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"HTTP {e.code}: {e.reason}") from e
-    except urllib.error.URLError as e:
-        raise RuntimeError(f"خطای شبکه/پروکسی: {e.reason}") from e
-    except socket.timeout:
-        raise RuntimeError("تایم‌اوت اتصال")
+def style_panel(widget: QFrame):
+    widget.setProperty("isPanel", "true")
 
 
-def numpy_to_wav_bytes(audio: np.ndarray, sample_rate: int) -> bytes:
-    clipped = np.clip(audio, -1.0, 1.0)
-    pcm = (clipped * 32767.0).astype(np.int16)
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(pcm.tobytes())
-    return buf.getvalue()
+def style_btn(btn: QPushButton, kind: str):
+    btn.setProperty("kind", kind)
+    btn.style().unpolish(btn)
+    btn.style().polish(btn)
 
 
-def turkmen_to_natural_phonetics(text: str) -> str:
-    out = []
-    for ch in text:
-        if ch == "Ý":
-            out.append("Y")
-        elif ch == "ý":
-            out.append("y")
-        elif ch == "Ä":
-            out.append("E")
-        elif ch == "ä":
-            out.append("e")
-        elif ch == "Ň":
-            out.append("N")
-        elif ch == "ň":
-            out.append("ng")
-        elif ch == "Ž":
-            out.append("J")
-        elif ch == "ž":
-            out.append("j")
-        elif ch == "W":
-            out.append("V")
-        elif ch == "w":
-            out.append("v")
-        elif ch == "Y":
-            out.append("I")
-        elif ch == "y":
-            out.append("ı")
-        else:
-            out.append(ch)
-    return "".join(out)
-
-
-def free_transcribe(cfg: dict, wav_bytes: bytes, source_lang: str) -> str:
-    if sr is None:
-        raise RuntimeError("کتابخانه SpeechRecognition نصب نیست؛ requirements.txt را بررسی کن.")
-
-    tmp_wav = os.path.join(tempfile.gettempdir(), f"vb_stt_{uuid.uuid4().hex[:8]}.wav")
-    try:
-        with open(tmp_wav, "wb") as f:
-            f.write(wav_bytes)
-
-        recognizer = sr.Recognizer()
-        recognizer.operation_timeout = 15
-        with sr.AudioFile(tmp_wav) as source:
-            audio = recognizer.record(source)
-
-        if source_lang == "fa":
-            langs = ["fa-IR"]
-        else:
-            langs = ["tk-TM", "tr-TR", "az-AZ"]
-
-        last_err = None
-        for lang in langs:
-            try:
-                text = recognizer.recognize_google(audio, language=lang)
-                text = (text or "").strip()
-                if text:
-                    return text
-            except Exception as e:
-                last_err = e
-        raise RuntimeError(f"تشخیص صدا انجام نشد: {last_err}")
-    finally:
-        try:
-            os.remove(tmp_wav)
-        except Exception:
-            pass
-
-
-def free_translate_text(cfg: dict, text: str, direction: str) -> str:
-    sl, tl = ("tk", "fa") if direction == "tk_to_fa" else ("fa", "tk")
-
-    try:
-        q = urllib.parse.quote(text)
-        url = (
-            f"https://translate.googleapis.com/translate_a/single"
-            f"?client=gtx&sl={sl}&tl={tl}&dt=t&q={q}"
-        )
-        _, data = http_request("GET", url, cfg, timeout=15)
-        segments = data[0] if isinstance(data, list) and data else []
-        out = "".join(
-            seg[0] for seg in segments if isinstance(seg, list) and seg and isinstance(seg[0], str)
-        ).strip()
-        if out:
-            return out
-    except Exception as e:
-        log_exception("free_translate_google_failed", e)
-
-    try:
-        q = urllib.parse.quote(text)
-        url = f"https://api.mymemory.translated.net/get?q={q}&langpair={sl}|{tl}"
-        _, data = http_request("GET", url, cfg, timeout=15)
-        if isinstance(data, dict):
-            out = ((data.get("responseData") or {}).get("translatedText") or "").strip()
-            if out:
-                return out
-    except Exception as e:
-        log_exception("free_translate_mymemory_failed", e)
-
-    raise RuntimeError("ترجمه رایگان در دسترس نیست (اتصال اینترنت را بررسی کن).")
-
-
-class AudioPlayer:
+# ============================================================
+# اکولایزر سه‌بعدی (رسم با QPainter، بدون هیچ فایل تصویری)
+# ============================================================
+class EqualizerWidget(QWidget):
     def __init__(self):
-        self._lock = threading.Lock()
+        super().__init__()
+        self.setMinimumHeight(85)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.level = 0
+        self.tk_live = False
+        self.fa_live = False
+        self.bar_heights = [0.08] * 24
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.update)
+        self._timer.start(33)
 
-    def play_samples(self, samples: np.ndarray, samplerate: int):
-        if samples is None or samples.size == 0:
+    def set_level(self, level):
+        self.level = level
+
+    def set_live(self, tk, fa):
+        self.tk_live = tk
+        self.fa_live = fa
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        floor_y = h - 10
+        p.setPen(QPen(QColor(56, 189, 248, 40), 1))
+        p.drawLine(0, floor_y, w, floor_y)
+
+        any_live = self.tk_live or self.fa_live
+        both_live = self.tk_live and self.fa_live
+        norm = max(0.08, min(1, self.level / 100.0)) if any_live else 0.06
+        center = 12
+        gap = 6
+        bar_w = max(8, int((w - gap * 25) / 24))
+        depth_x, depth_y = 5, 4
+
+        for i in range(24):
+            dist = abs(i - center) / center
+            jitter = 0.78 + random.random() * 0.38 if any_live and self.level > 3 else 1
+            target = max(0.08, min(1, norm * (1 - 0.52 * dist) * jitter))
+            self.bar_heights[i] += (target - self.bar_heights[i]) * 0.35
+            bh = max(6, int((floor_y - 6) * self.bar_heights[i]))
+            x = gap + i * (bar_w + gap)
+            y = floor_y - bh
+
+            if any_live and self.bar_heights[i] > 0.1:
+                if both_live:
+                    fc = QColor("#0284c7") if i % 2 == 0 else QColor("#7c3aed")
+                    tc = QColor("#7dd3fc") if i % 2 == 0 else QColor("#d8b4fe")
+                    sc = QColor("#0369a1") if i % 2 == 0 else QColor("#5b21b6")
+                elif self.tk_live:
+                    fc, tc, sc = QColor("#0284c7"), QColor("#7dd3fc"), QColor("#0369a1")
+                else:
+                    fc, tc, sc = QColor("#7c3aed"), QColor("#d8b4fe"), QColor("#5b21b6")
+            else:
+                fc, tc, sc = QColor("#1e293b"), QColor("#334155"), QColor("#0f172a")
+
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(sc)
+            p.drawPolygon(QPolygonF([
+                QPointF(x + bar_w, y),
+                QPointF(x + bar_w + depth_x, y - depth_y),
+                QPointF(x + bar_w + depth_x, y + bh - depth_y),
+                QPointF(x + bar_w, y + bh),
+            ]))
+            p.setBrush(tc)
+            p.drawPolygon(QPolygonF([
+                QPointF(x, y),
+                QPointF(x + depth_x, y - depth_y),
+                QPointF(x + bar_w + depth_x, y - depth_y),
+                QPointF(x + bar_w, y),
+            ]))
+            p.setBrush(fc)
+            p.drawRect(x, y, bar_w, bh)
+
+
+# ============================================================
+# دیاگرام شماتیک کنترل پنل صدای ویندوز
+# ============================================================
+class WinSoundDiagram(QWidget):
+    def __init__(self, mode="playback"):
+        super().__init__()
+        self.mode = mode
+        self.setMinimumHeight(230)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        accent = QColor("#38bdf8") if self.mode == "playback" else QColor("#a855f7")
+
+        p.setBrush(QColor("#0b1326"))
+        p.setPen(QPen(accent, 1.5))
+        p.drawRoundedRect(0, 0, w - 1, h - 1, 12, 12)
+
+        p.setPen(QColor("#f8fafc"))
+        p.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+        p.drawText(20, 26, "Sound")
+        p.setPen(QPen(QColor("#1e293b"), 2))
+        p.drawLine(0, 40, w, 40)
+
+        tab_names = ["Playback", "Recording", "Sounds"]
+        cur = 0 if self.mode == "playback" else 1
+        x = 18
+        for i, name in enumerate(tab_names):
+            if i == cur:
+                p.setBrush(QColor("#1e293b"))
+                p.setPen(QPen(accent, 1))
+            else:
+                p.setBrush(QColor("#111827"))
+                p.setPen(QPen(QColor("#334155"), 1))
+            p.drawRoundedRect(x, 48, 90, 26, 4, 4)
+            p.setPen(accent if i == cur else QColor("#94a3b8"))
+            p.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold if i == cur else QFont.Weight.Normal))
+            p.drawText(x + 15, 66, name)
+            x += 96
+
+        # Device list panel
+        p.setBrush(QColor("#060b18"))
+        p.setPen(QPen(QColor("#334155"), 1))
+        p.drawRoundedRect(18, 84, 340, 118, 8, 8)
+
+        # Default row
+        p.setBrush(QColor("#13213e") if self.mode == "playback" else QColor("#211338"))
+        p.setPen(QPen(QColor("#22c55e"), 1.5))
+        p.drawRoundedRect(26, 92, 324, 48, 6, 6)
+        p.setPen(QColor("#f8fafc"))
+        p.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+        name1 = "Headphones (Realtek / Headset)" if self.mode == "playback" else "Microphone (Headset / Laptop)"
+        p.drawText(72, 112, name1)
+        p.setPen(QColor("#86efac") if self.mode == "playback" else QColor("#d8b4fe"))
+        p.setFont(QFont("Segoe UI", 8))
+        sub1 = "✓ Default Device — پیش‌فرض پخش" if self.mode == "playback" else "✓ Default Device — ورودی میکروفون"
+        p.drawText(72, 130, sub1)
+        p.setBrush(QColor("#22c55e"))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(322, 114, 18, 18)
+        p.setPen(QColor("#fff"))
+        p.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+        p.drawText(328, 128, "✓")
+
+        # Other row
+        p.setBrush(QColor("#0b1428"))
+        p.setPen(QPen(QColor("#334155"), 1))
+        p.drawRoundedRect(26, 148, 324, 48, 6, 6)
+        p.setPen(QColor("#e2e8f0"))
+        p.setFont(QFont("Segoe UI", 10))
+        name2 = "Speakers (Laptop)" if self.mode == "playback" else "Stereo Mix (Realtek)"
+        p.drawText(72, 168, name2)
+        p.setPen(QColor("#94a3b8"))
+        p.setFont(QFont("Segoe UI", 8))
+        sub2 = "Ready (اسپیکر لپ‌تاپ)" if self.mode == "playback" else "ضبط صدای خروجی سیستم / ویدیو چت"
+        p.drawText(72, 186, sub2)
+
+        # Right buttons
+        p.setBrush(QColor("#1e293b"))
+        p.setPen(QPen(QColor("#475569"), 1))
+        p.drawRoundedRect(380, 104, 120, 30, 6, 6)
+        p.setPen(QColor("#e2e8f0"))
+        p.setFont(QFont("Segoe UI", 9))
+        p.drawText(405, 124, "Set Default")
+
+        p.setBrush(QColor("#1e293b"))
+        p.setPen(QPen(QColor("#475569"), 1))
+        p.drawRoundedRect(380, 144, 120, 30, 6, 6)
+        p.drawText(418, 164, "Configure" if self.mode == "playback" else "Properties")
+
+        # OK / Cancel
+        p.setBrush(QColor("#1e293b"))
+        p.setPen(QPen(QColor("#475569"), 1))
+        p.drawRoundedRect(w - 200, h - 40, 80, 26, 6, 6)
+        p.drawText(w - 178, h - 22, "OK")
+        p.drawRoundedRect(w - 110, h - 40, 80, 26, 6, 6)
+        p.drawText(w - 88, h - 22, "Cancel")
+
+
+# ============================================================
+# پنجره اصلی
+# ============================================================
+class MainWindow(QMainWindow):
+    test_result_ready = pyqtSignal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("VoiceBridge Studio Pro — مترجم هم‌زمان صوتی ترکمنی ↔ فارسی")
+        self.resize(1220, 820)
+        self.setMinimumSize(900, 600)
+        self.engine = VoiceBridgeEngine()
+        self._build_ui()
+        self._connect_signals()
+        self._load_state()
+        self.test_result_ready.connect(self._show_test_result)
+
+    def _build_ui(self):
+        root = QWidget()
+        root.setObjectName("root")
+        self.setCentralWidget(root)
+        main = QVBoxLayout(root)
+        main.setContentsMargins(14, 12, 14, 12)
+        main.setSpacing(10)
+
+        # --- Header ---
+        header = QFrame()
+        style_panel(header)
+        hl = QHBoxLayout(header)
+        hl.setContentsMargins(16, 10, 16, 10)
+        title = QLabel("🎙️ VoiceBridge Studio Pro")
+        title.setStyleSheet("color: #38bdf8; font-size: 20px; font-weight: 800;")
+        subtitle = QLabel("مترجم هم‌زمان صوتی ترکمنی ↔ فارسی • موتور رایگان بدون کلید")
+        subtitle.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        hl.addWidget(title)
+        hl.addWidget(subtitle)
+        hl.addStretch()
+        self.status_label = QLabel("آماده • F4 ترکمنی / F5 فارسی")
+        self.status_label.setStyleSheet("color: #38bdf8; font-weight: 700;")
+        hl.addWidget(self.status_label)
+        main.addWidget(header)
+
+        # --- Banner ---
+        banner = QLabel("✨ سلام فرشته جان، این اپلیکیشن با عشق تقدیم به تو؛ امیدوارم همیشه بدرخشی ✨")
+        banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        banner.setStyleSheet("""
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #17213a, stop:1 #222f52);
+            color: #fde047;
+            border: 1px solid rgba(253, 224, 71, 0.32);
+            border-radius: 10px;
+            padding: 6px;
+            font-weight: 700;
+        """)
+        main.addWidget(banner)
+
+        # --- Visualizer ---
+        viz_frame = QFrame()
+        style_panel(viz_frame)
+        vl = QVBoxLayout(viz_frame)
+        vl.setContentsMargins(14, 10, 14, 10)
+        viz_hdr = QHBoxLayout()
+        viz_lbl = QLabel("🎚️ نوار صدای 3D")
+        viz_lbl.setStyleSheet("color: #e0f2fe; font-weight: 700;")
+        self.viz_mode_badge = QLabel("حالت آماده")
+        self.viz_mode_badge.setStyleSheet("color: #94a3b8; font-size: 10px;")
+        self.viz_percent = QLabel("0%")
+        self.viz_percent.setStyleSheet("color: #38bdf8; font-weight: 800; font-family: Consolas;")
+        viz_hdr.addWidget(viz_lbl)
+        viz_hdr.addWidget(self.viz_mode_badge)
+        viz_hdr.addStretch()
+        viz_hdr.addWidget(self.viz_percent)
+        vl.addLayout(viz_hdr)
+        self.equalizer = EqualizerWidget()
+        vl.addWidget(self.equalizer)
+        main.addWidget(viz_frame)
+
+        # --- Tabs ---
+        tabs = QTabWidget()
+        tabs.addTab(self._build_room_tab(), "🎙️ اتاق مکالمه")
+        tabs.addTab(self._build_settings_tab(), "⚙️ تنظیمات")
+        tabs.addTab(self._build_help_tab(), "📘 راهنما و ساند ویندوز")
+        main.addWidget(tabs, 1)
+
+    # ---------------------------------------------------------
+    def _build_room_tab(self):
+        page = QWidget()
+        v = QVBoxLayout(page)
+        v.setContentsMargins(0, 8, 0, 0)
+        grid = QGridLayout()
+        grid.setSpacing(12)
+
+        # Turkmen → Persian
+        tk_frame = QFrame()
+        style_panel(tk_frame)
+        tl = QVBoxLayout(tk_frame)
+        tl.setContentsMargins(14, 12, 14, 12)
+        th = QHBoxLayout()
+        th.addWidget(QLabel("۱ — شنیدن ترکمنی ⟵ فارسی"))
+        th.addStretch()
+        self.btn_tk = QPushButton("🎧 شروع شنیدن (F4)")
+        style_btn(self.btn_tk, BTN_CYAN)
+        self.btn_tk.clicked.connect(lambda: self.engine.toggle_live("tk_to_fa"))
+        self.btn_clear_tk = QPushButton("پاک کردن")
+        style_btn(self.btn_clear_tk, "ghost")
+        self.btn_clear_tk.clicked.connect(lambda: self.tk_feed.clear())
+        th.addWidget(self.btn_tk)
+        th.addWidget(self.btn_clear_tk)
+        tl.addLayout(th)
+        self.tk_feed = QTextEdit()
+        self.tk_feed.setReadOnly(True)
+        self.tk_feed.setStyleSheet("QTextEdit { border-left: 4px solid #38bdf8; }")
+        tl.addWidget(self.tk_feed)
+        grid.addWidget(tk_frame, 0, 0)
+
+        # Persian → Turkmen
+        fa_frame = QFrame()
+        style_panel(fa_frame)
+        fl = QVBoxLayout(fa_frame)
+        fl.setContentsMargins(14, 12, 14, 12)
+        fh = QHBoxLayout()
+        fh.addWidget(QLabel("۲ — صحبت فارسی ⟵ ترکمنی"))
+        fh.addStretch()
+        self.btn_fa = QPushButton("🎤 شروع صحبت فارسی (F5)")
+        style_btn(self.btn_fa, BTN_PURPLE)
+        self.btn_fa.clicked.connect(lambda: self.engine.toggle_live("fa_to_tk"))
+        self.btn_clear_fa = QPushButton("پاک کردن")
+        style_btn(self.btn_clear_fa, "ghost")
+        self.btn_clear_fa.clicked.connect(lambda: self.fa_feed.clear())
+        fh.addWidget(self.btn_fa)
+        fh.addWidget(self.btn_clear_fa)
+        fl.addLayout(fh)
+        self.fa_feed = QTextEdit()
+        self.fa_feed.setReadOnly(True)
+        self.fa_feed.setStyleSheet("QTextEdit { border-left: 4px solid #a855f7; }")
+        fl.addWidget(self.fa_feed)
+        ql = QHBoxLayout()
+        self.quick_input = QLineEdit()
+        self.quick_input.setPlaceholderText("پیام فارسی فوری بنویسید و Enter بزنید...")
+        self.quick_input.returnPressed.connect(self._send_quick)
+        btn_q = QPushButton("ارسال و پخش 🔊")
+        style_btn(btn_q, "green")
+        btn_q.clicked.connect(self._send_quick)
+        ql.addWidget(self.quick_input)
+        ql.addWidget(btn_q)
+        fl.addLayout(ql)
+        grid.addWidget(fa_frame, 0, 1)
+
+        v.addLayout(grid, 1)
+        return page
+
+    def _send_quick(self):
+        txt = self.quick_input.text().strip()
+        if not txt:
             return
-        with self._lock:
-            try:
-                sd.play(samples, samplerate=samplerate, device=None, blocking=True)
-            except Exception as e:
-                log_exception("AudioPlayer.play_samples", e)
-                try:
-                    time.sleep(0.1)
-                    sd.play(samples, samplerate=samplerate, device=None, blocking=True)
-                except Exception as e2:
-                    log_exception("AudioPlayer.play_samples_retry", e2)
+        self.quick_input.clear()
+        self.engine.update_config(self._read_config())
+        self.engine.send_quick_text(txt)
 
+    # ---------------------------------------------------------
+    def _build_settings_tab(self):
+        page = QWidget()
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        inner = QWidget()
+        v = QVBoxLayout(inner)
+        v.setContentsMargins(0, 8, 0, 8)
+        v.setSpacing(12)
 
-class VoiceBridgeEngine:
-    def __init__(self):
-        self.cfg = load_config()
-        self.player = AudioPlayer()
-        self.events = queue.Queue()
+        info = QLabel("✅ موتور رایگان بدون کلید فعال است. نیازی به VPN، Groq یا Gemini نیست. برنامه فقط از دستگاه صوتی پیش‌فرض ویندوز استفاده می‌کند.")
+        info.setWordWrap(True)
+        info.setStyleSheet("""
+            background: #10203d;
+            border: 1px solid rgba(56, 189, 248, 0.4);
+            border-radius: 10px;
+            padding: 10px;
+            color: #e0f2fe;
+        """)
+        v.addWidget(info)
 
-        self.live_mode = None
-        self.rec_stream = None
-        self._active_input_sr = 48000
-        self._paused_for_tts = False
+        # Voice group
+        voice_group = QFrame()
+        style_panel(voice_group)
+        vl = QVBoxLayout(voice_group)
+        vl.setContentsMargins(16, 14, 16, 14)
+        vl.setSpacing(10)
+        vl.addWidget(QLabel("🔊 گوینده طبیعی و شبکه"))
+        vl.addWidget(QLabel("گوینده ترکمنی (Edge TTS):"))
+        self.combo_voice = QComboBox()
+        for vid, label in EDGE_TTS_VOICES:
+            self.combo_voice.addItem(label, vid)
+        vl.addWidget(self.combo_voice)
+        vl.addWidget(QLabel("سرعت گفتار:"))
+        self.combo_rate = QComboBox()
+        for rid, label in [("-10%", "کمی آرام‌تر (-10%)"), ("+0%", "عادی (0%)"), ("+10%", "کمی تندتر (+10%)")]:
+            self.combo_rate.addItem(label, rid)
+        vl.addWidget(self.combo_rate)
+        vl.addWidget(QLabel("پروکسی HTTP (اختیاری):"))
+        self.proxy_input = QLineEdit()
+        self.proxy_input.setPlaceholderText("مثلاً http://127.0.0.1:10809")
+        vl.addWidget(self.proxy_input)
+        self.chk_env_proxy = QCheckBox("استفاده از پروکسی سیستم")
+        self.chk_env_proxy.setChecked(True)
+        vl.addWidget(self.chk_env_proxy)
+        v.addWidget(voice_group)
 
-        self._pre_roll = deque(maxlen=12)
-        self._utterance_frames = []
-        self._is_speaking = False
-        self._silence_started_at = None
-        self._speech_started_at = None
+        # VAD group
+        vad_group = QFrame()
+        style_panel(vad_group)
+        vadl = QVBoxLayout(vad_group)
+        vadl.setContentsMargins(16, 14, 16, 14)
+        vadl.setSpacing(10)
+        vadl.addWidget(QLabel("🎧 تشخیص هوشمند پایان جمله"))
+        self.lbl_hang = QLabel("زمان مکث پایان جمله: 1.35 ثانیه")
+        vadl.addWidget(self.lbl_hang)
+        self.slider_hang = QSlider(Qt.Orientation.Horizontal)
+        self.slider_hang.setRange(60, 250)
+        self.slider_hang.setValue(135)
+        self.slider_hang.valueChanged.connect(
+            lambda val: self.lbl_hang.setText(f"زمان مکث پایان جمله: {val/100:.2f} ثانیه")
+        )
+        vadl.addWidget(self.slider_hang)
 
-        self._seg_queue = queue.Queue()
-        self._worker_thread = threading.Thread(target=self._segment_worker, daemon=True)
-        self._worker_thread.start()
+        self.lbl_max = QLabel("حداکثر طول هر قطعه: 18 ثانیه")
+        vadl.addWidget(self.lbl_max)
+        self.slider_max = QSlider(Qt.Orientation.Horizontal)
+        self.slider_max.setRange(8, 30)
+        self.slider_max.setValue(18)
+        self.slider_max.valueChanged.connect(
+            lambda val: self.lbl_max.setText(f"حداکثر طول هر قطعه: {val} ثانیه")
+        )
+        vadl.addWidget(self.slider_max)
 
-    def emit(self, kind: str, payload):
-        self.events.put({"kind": kind, "payload": payload, "ts": time.time()})
+        self.chk_pause = QCheckBox("مکث موقت میکروفون حین پخش صدا")
+        vadl.addWidget(self.chk_pause)
+        v.addWidget(vad_group)
 
-    def drain_events(self) -> list[dict]:
-        items = []
-        while len(items) < 60:
-            try:
-                items.append(self.events.get_nowait())
-            except queue.Empty:
-                break
-        return items
+        # Buttons
+        btn_row = QHBoxLayout()
+        btn_save = QPushButton("💾 ذخیره تنظیمات")
+        style_btn(btn_save, "green")
+        btn_save.clicked.connect(self._save_config)
+        btn_test = QPushButton("🩺 تست سرویس‌های رایگان")
+        style_btn(btn_test, "purple")
+        btn_test.clicked.connect(self._test_connection)
+        btn_row.addWidget(btn_save)
+        btn_row.addStretch()
+        btn_row.addWidget(btn_test)
+        v.addLayout(btn_row)
+        v.addStretch()
 
-    def get_initial_state(self) -> dict:
+        scroll.setWidget(inner)
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
+        return page
+
+    # ---------------------------------------------------------
+    def _build_help_tab(self):
+        page = QWidget()
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        inner = QWidget()
+        v = QVBoxLayout(inner)
+        v.setContentsMargins(0, 8, 0, 8)
+        v.setSpacing(12)
+
+        def add_paragraph(text):
+            lbl = QLabel(text)
+            lbl.setWordWrap(True)
+            lbl.setStyleSheet("color: #e2e8f0; font-size: 13px; padding: 4px;")
+            v.addWidget(lbl)
+
+        def add_diagram(title, mode):
+            box = QFrame()
+            style_panel(box)
+            bl = QVBoxLayout(box)
+            bl.setContentsMargins(10, 10, 10, 10)
+            t = QLabel(title)
+            t.setStyleSheet("color: #94a3b8; font-weight: 700;")
+            bl.addWidget(t)
+            bl.addWidget(WinSoundDiagram(mode=mode))
+            v.addWidget(box)
+
+        title = QLabel("📘 راهنمای کامل تنظیمات صدای ویندوز + ویدیو چت")
+        title.setStyleSheet("color: #38bdf8; font-size: 15px; font-weight: 800; padding: 6px 0;")
+        v.addWidget(title)
+
+        add_paragraph("۱) باز کردن پنجره Sound: کلیدهای Win + R را بزن، تایپ کن mmsys.cpl و Enter بزن.")
+        add_paragraph(
+            "۲) تب Playback (پخش / خروجی): هدست یا اسپیکر موردنظر را انتخاب و با راست‌کلیک "
+            "«Set as Default Device» کن. برای شنیدن صدای ویدیو چت و ترجمه فارسی، هدست را پیش‌فرض پخش کن."
+        )
+        add_diagram("🖼️ نمای شماتیک تب Playback (پخش)", "playback")
+
+        add_paragraph(
+            "۳) تب Recording (ضبط / ورودی): راست‌کلیک روی فضای خالی → تیک «Show Disabled Devices» "
+            "و «Show Disconnected Devices».\n"
+            "• برای شنیدن صدای فارسی خودت: Microphone هدست را Default بگذار.\n"
+            "• برای شنیدن صدای ترکمن از ویدیو چت: Microphone لپ‌تاپ یا Stereo Mix را Default بگذار."
+        )
+        add_diagram("🖼️ نمای شماتیک تب Recording (ضبط)", "recording")
+
+        add_paragraph(
+            "۴) سناریوی عملی با هندزفری + لپ‌تاپ در ویدیو چت:\n"
+            "• برای صحبت خودت (F5): میکروفون هدست را ورودی کن.\n"
+            "• برای شنیدن ترکمن (F4): میکروفون لپ‌تاپ یا Stereo Mix را ورودی کن تا صدای تماس را بگیرد.\n"
+            "• خروجی پخش پیش‌فرض ویندوز هر جایی باشد که می‌خواهی صدای ترجمه و تماس از آن بیاید."
+        )
+        add_paragraph(
+            "۵) حالت رایگان بدون کلید: نیازی به VPN، Groq یا Gemini نیست. تشخیص صدا با Google Speech، "
+            "ترجمه با Google Translate / MyMemory و گوینده با Edge TTS انجام می‌شود."
+        )
+        add_paragraph(
+            "۶) کلیدهای میانبر: F4 شنیدن ترکمنی، F5 صحبت فارسی، Ctrl+Q خروج.\n"
+            "برای مکالمه‌ی دوطرفه‌ی هم‌زمان، هر دو دکمه F4 و F5 را روشن کن تا زبان به‌صورت خودکار تشخیص داده شود."
+        )
+        v.addStretch()
+
+        scroll.setWidget(inner)
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
+        return page
+
+    # ---------------------------------------------------------
+    def _connect_signals(self):
+        self.engine.level_changed.connect(self._on_level)
+        self.engine.live_state_changed.connect(self._on_live_state)
+        self.engine.tk_sub.connect(self._on_tk_sub)
+        self.engine.fa_tk_line.connect(self._on_fa_tk)
+        self.engine.status_msg.connect(lambda m: self.status_label.setText(m))
+        self.engine.error_msg.connect(self._on_error)
+
+        QShortcut(QKeySequence("F4"), self, activated=lambda: self.engine.toggle_live("tk_to_fa"))
+        QShortcut(QKeySequence("F5"), self, activated=lambda: self.engine.toggle_live("fa_to_tk"))
+        QShortcut(QKeySequence("Ctrl+Q"), self, activated=self.close)
+
+    def _on_level(self, level):
+        self.equalizer.set_level(level)
+        self.viz_percent.setText(f"{level}%")
+
+    def _on_live_state(self, state):
+        tk = state.get("tk_to_fa", False)
+        fa = state.get("fa_to_tk", False)
+        mic = state.get("mic", "")
+        self.equalizer.set_live(tk, fa)
+
+        if tk:
+            self.btn_tk.setText("⏹ توقف شنیدن ترکمنی (F4)")
+            style_btn(self.btn_tk, BTN_DANGER)
+        else:
+            self.btn_tk.setText("🎧 شروع شنیدن (F4)")
+            style_btn(self.btn_tk, BTN_CYAN)
+
+        if fa:
+            self.btn_fa.setText("⏹ توقف صحبت فارسی (F5)")
+            style_btn(self.btn_fa, BTN_DANGER)
+        else:
+            self.btn_fa.setText("🎤 شروع صحبت فارسی (F5)")
+            style_btn(self.btn_fa, BTN_PURPLE)
+
+        if tk and fa:
+            self.status_label.setText(f"زنده دوطرفه (F4+F5) • {mic or 'Default'}")
+            self.viz_mode_badge.setText(f"تشخیص خودکار زبان • {mic or 'Default'}")
+        elif tk:
+            self.status_label.setText(f"زنده F4: {mic or 'میکروفون پیش‌فرض'}")
+            self.viz_mode_badge.setText(f"ترکمنی → فارسی ({mic or 'Default'})")
+        elif fa:
+            self.status_label.setText(f"زنده F5: {mic or 'میکروفون پیش‌فرض'}")
+            self.viz_mode_badge.setText(f"فارسی → ترکمنی ({mic or 'Default'})")
+        else:
+            self.status_label.setText("آماده • F4 ترکمنی / F5 فارسی")
+            self.viz_mode_badge.setText("حالت آماده")
+            self.viz_percent.setText("0%")
+
+    def _on_tk_sub(self, payload):
+        src = payload.get("source", "")
+        tr = payload.get("translated", "")
+        engine = payload.get("engine", "Free")
+        html = (
+            '<div style="background:#101c34; padding:10px; border-radius:10px; margin:4px 0;">'
+            f'<div style="color:#94a3b8; font-size:11px;">{src}</div>'
+            f'<div style="color:#f8fafc; font-size:14px; font-weight:600; margin-top:4px;">{tr}</div>'
+            f'<div style="color:#94a3b8; font-size:10px; margin-top:4px;">{engine}</div>'
+            '</div>'
+        )
+        self.tk_feed.append(html)
+        sb = self.tk_feed.verticalScrollBar()
+        sb.setValue(sb.maximum())
+
+    def _on_fa_tk(self, payload):
+        src = payload.get("source", "")
+        tr = payload.get("translated", "")
+        engine = payload.get("engine", "Free")
+        html = (
+            '<div style="background:#101c34; padding:10px; border-radius:10px; margin:4px 0;">'
+            f'<div style="color:#94a3b8; font-size:11px;">{src}</div>'
+            f'<div style="color:#86efac; font-size:14px; font-weight:600; margin-top:4px;">{tr}</div>'
+            f'<div style="color:#94a3b8; font-size:10px; margin-top:4px;">{engine}</div>'
+            '</div>'
+        )
+        self.fa_feed.append(html)
+        sb = self.fa_feed.verticalScrollBar()
+        sb.setValue(sb.maximum())
+
+    def _on_error(self, msg):
+        self.status_label.setText(f"⚠️ {msg[:80]}")
+
+    def _read_config(self):
         return {
-            "cfg": self.cfg,
-            "edge_voices": EDGE_TTS_VOICES,
-            "live_mode": self.live_mode,
+            "edge_voice": self.combo_voice.currentData() or "tr-TR-EmelNeural",
+            "tts_rate": self.combo_rate.currentData() or "+0%",
+            "proxy_url": self.proxy_input.text().strip(),
+            "use_env_proxy": self.chk_env_proxy.isChecked(),
+            "silence_hang": self.slider_hang.value() / 100.0,
+            "max_utterance_sec": float(self.slider_max.value()),
+            "pause_mic_during_tts": self.chk_pause.isChecked(),
         }
 
-    def update_config(self, new_cfg: dict) -> dict:
-        for k, v in new_cfg.items():
-            if k in self.cfg:
-                self.cfg[k] = v
+    def _save_config(self):
+        self.engine.update_config(self._read_config())
+
+    def _test_connection(self):
+        self.engine.update_config(self._read_config())
+        self.status_label.setText("⏳ در حال تست...")
+
+        def _work():
+            try:
+                msg = self.engine.test_connection()
+                self.test_result_ready.emit(msg)
+            except Exception as e:
+                self.test_result_ready.emit(f"❌ خطای تست: {e}")
+
+        threading.Thread(target=_work, daemon=True).start()
+
+    def _show_test_result(self, msg):
+        self.status_label.setText("✓ تست انجام شد")
+        QMessageBox.information(self, "نتیجه تست سرویس‌ها", msg)
+
+    def _load_state(self):
+        c = self.engine.cfg
+        idx = self.combo_voice.findData(c.get("edge_voice", "tr-TR-EmelNeural"))
+        if idx >= 0:
+            self.combo_voice.setCurrentIndex(idx)
+        idx = self.combo_rate.findData(c.get("tts_rate", "+0%"))
+        if idx >= 0:
+            self.combo_rate.setCurrentIndex(idx)
+        self.proxy_input.setText(c.get("proxy_url", ""))
+        self.chk_env_proxy.setChecked(c.get("use_env_proxy", True))
         try:
-            self.cfg["silence_hang"] = max(0.5, min(3.0, float(self.cfg.get("silence_hang", 1.35))))
-        except Exception:
-            self.cfg["silence_hang"] = 1.35
-        try:
-            self.cfg["max_utterance_sec"] = max(6.0, min(35.0, float(self.cfg.get("max_utterance_sec", 18.0))))
-        except Exception:
-            self.cfg["max_utterance_sec"] = 18.0
-        save_config(self.cfg)
-        self.emit("status", {"text": "✓ تنظیمات ذخیره شد"})
-        return {"ok": True, "cfg": self.cfg}
-
-    def _open_input_stream(self, mode: str):
-        self._close_input_stream()
-        native_sr = get_default_input_samplerate()
-        self._active_input_sr = native_sr
-
-        rms_thresh = float(self.cfg.get("silence_threshold", 0.004))
-        hang_sec = float(self.cfg.get("silence_hang", 1.35))
-        max_sec = float(self.cfg.get("max_utterance_sec", 18.0))
-
-        self._pre_roll.clear()
-        self._utterance_frames = []
-        self._is_speaking = False
-        self._silence_started_at = None
-        self._speech_started_at = None
-
-        def _cb(indata, frames, time_info, status):
-            if self.live_mode != mode or self._paused_for_tts:
-                return
-            frame_copy = np.array(indata, dtype=np.float32, copy=True)
-            rms = float(np.sqrt(np.mean(np.square(frame_copy)) + 1e-12))
-            pct = min(100, int(rms * 900))
-            self.emit("level", pct)
-
-            now = time.time()
-            if not self._is_speaking:
-                self._pre_roll.append(frame_copy)
-                if rms >= rms_thresh:
-                    self._is_speaking = True
-                    self._speech_started_at = now
-                    self._silence_started_at = None
-                    self._utterance_frames = list(self._pre_roll)
-                    self._pre_roll.clear()
-            else:
-                self._utterance_frames.append(frame_copy)
-                speech_len = now - (self._speech_started_at or now)
-
-                if rms >= rms_thresh:
-                    self._silence_started_at = None
-                else:
-                    if self._silence_started_at is None:
-                        self._silence_started_at = now
-
-                ended_by_silence = (
-                    self._silence_started_at is not None
-                    and (now - self._silence_started_at >= hang_sec)
-                )
-                ended_by_max = speech_len >= max_sec
-
-                if ended_by_silence or ended_by_max:
-                    chunk = self._utterance_frames
-                    self._utterance_frames = []
-                    self._is_speaking = False
-                    self._silence_started_at = None
-                    self._speech_started_at = None
-                    if speech_len >= 0.35 and chunk:
-                        self._seg_queue.put((mode, chunk, native_sr))
-
-        blocksize = max(512, int(native_sr * 0.05))
-        stream = sd.InputStream(
-            samplerate=native_sr,
-            channels=1,
-            dtype="float32",
-            device=None,
-            blocksize=blocksize,
-            callback=_cb,
-        )
-        stream.start()
-        return stream, f"System Default ({native_sr} Hz)"
-
-    def _close_input_stream(self):
-        try:
-            if self.rec_stream:
-                self.rec_stream.stop()
-                self.rec_stream.close()
+            self.slider_hang.setValue(int(float(c.get("silence_hang", 1.35)) * 100))
         except Exception:
             pass
-        self.rec_stream = None
-
-    def toggle_live(self, mode: str) -> dict:
-        if self.live_mode == mode:
-            return self.stop_live()
-        if self.live_mode is not None:
-            self.stop_live()
-        return self.start_live(mode)
-
-    def start_live(self, mode: str) -> dict:
-        self.live_mode = mode
-        self._paused_for_tts = False
         try:
-            self.rec_stream, active_mic = self._open_input_stream(mode)
-            self.emit("live_state", {"mode": mode, "mic": active_mic})
-            return {"ok": True, "mode": mode, "mic": active_mic}
-        except Exception as e:
-            log_exception("start_live", e)
-            self.stop_live()
-            self.emit("error", f"میکروفون پیش‌فرض باز نشد: {e}")
-            return {"ok": False, "error": str(e)}
-
-    def stop_live(self) -> dict:
-        if self._is_speaking and len(self._utterance_frames) >= 7 and self.live_mode:
-            self._seg_queue.put((self.live_mode, list(self._utterance_frames), self._active_input_sr))
-        self.live_mode = None
-        self._utterance_frames = []
-        self._is_speaking = False
-        self._paused_for_tts = False
-        self._close_input_stream()
-        self.emit("live_state", {"mode": None, "mic": ""})
-        self.emit("level", 0)
-        return {"ok": True, "mode": None}
-
-    def _segment_worker(self):
-        while True:
-            item = self._seg_queue.get()
-            try:
-                if not item:
-                    continue
-                mode, frames, native_sr = item
-                audio = np.concatenate(frames, axis=0).reshape(-1)
-                audio_16k = resample_audio(audio, int(native_sr), 16000)
-                wav_bytes = numpy_to_wav_bytes(audio_16k, 16000)
-
-                src_lang = "tk" if mode == "tk_to_fa" else "fa"
-                src_text = free_transcribe(self.cfg, wav_bytes, src_lang)
-                tr_text = free_translate_text(self.cfg, src_text, mode)
-
-                if mode == "tk_to_fa":
-                    self.emit("tk_sub", {"source": src_text, "translated": tr_text, "engine": "Free"})
-                    if bool(self.cfg.get("play_fa_tts", True)) and tr_text.strip():
-                        self._speak_persian(tr_text)
-                else:
-                    self.emit("fa_tk_line", {"source": src_text, "translated": tr_text, "engine": "Free"})
-                    if tr_text.strip():
-                        self._speak_turkmen(tr_text)
-            except Exception as e:
-                log_exception("_segment_worker", e)
-                self.emit("error", str(e))
-            finally:
-                self._seg_queue.task_done()
-
-    def send_quick_text(self, text: str) -> dict:
-        text = (text or "").strip()
-        if not text:
-            return {"ok": False}
-
-        def _worker():
-            try:
-                tk_text = free_translate_text(self.cfg, text, "fa_to_tk")
-                self.emit("fa_tk_line", {"source": text, "translated": tk_text, "engine": "Free"})
-                self._speak_turkmen(tk_text)
-            except Exception as e:
-                log_exception("send_quick_text", e)
-                self.emit("error", str(e))
-
-        threading.Thread(target=_worker, daemon=True).start()
-        return {"ok": True}
-
-    def replay_turkmen(self, tk_text: str) -> dict:
-        tk_text = (tk_text or "").strip()
-        if not tk_text:
-            return {"ok": False}
-        threading.Thread(target=self._speak_turkmen, args=(tk_text,), daemon=True).start()
-        return {"ok": True}
-
-    def _edge_tts_to_audio(self, text: str, voice: str, rate: str) -> tuple[np.ndarray, int] | None:
-        if edge_tts is None or sf is None:
-            return None
-        try:
-            tmp_mp3 = os.path.join(tempfile.gettempdir(), f"vb_tts_{uuid.uuid4().hex[:8]}.mp3")
-
-            async def _synth():
-                comm = edge_tts.Communicate(text, voice, rate=rate)
-                await comm.save(tmp_mp3)
-
-            asyncio.run(_synth())
-            data, sr_val = sf.read(tmp_mp3, dtype="float32")
-            try:
-                os.remove(tmp_mp3)
-            except Exception:
-                pass
-            return data, int(sr_val)
-        except Exception as e:
-            log_exception("edge_tts_synth", e)
-            return None
-
-    def _speak_turkmen(self, turkmen_text: str):
-        pause_mic = bool(self.cfg.get("pause_mic_during_tts", False))
-        if pause_mic:
-            self._paused_for_tts = True
-        try:
-            voice = (self.cfg.get("edge_voice") or "tr-TR-EmelNeural").strip()
-            rate = (self.cfg.get("tts_rate") or "+0%").strip()
-            phonetic_text = turkmen_to_natural_phonetics(turkmen_text)
-
-            audio = self._edge_tts_to_audio(phonetic_text, voice, rate)
-            if audio is not None:
-                samples, sr_val = audio
-                self.player.play_samples(samples, sr_val)
-                return
-
-            if pyttsx3 is not None:
-                engine = pyttsx3.init()
-                engine.setProperty("rate", 160)
-                engine.say(turkmen_text)
-                engine.runAndWait()
-                engine.stop()
-        finally:
-            if pause_mic:
-                time.sleep(0.15)
-                self._paused_for_tts = False
-
-    def _speak_persian(self, fa_text: str):
-        pause_mic = bool(self.cfg.get("pause_mic_during_tts", False))
-        if pause_mic:
-            self._paused_for_tts = True
-        try:
-            rate = (self.cfg.get("tts_rate") or "+0%").strip()
-            for voice in PERSIAN_VOICES:
-                audio = self._edge_tts_to_audio(fa_text, voice, rate)
-                if audio is not None:
-                    samples, sr_val = audio
-                    self.player.play_samples(samples, sr_val)
-                    return
-            if pyttsx3 is not None:
-                engine = pyttsx3.init()
-                engine.setProperty("rate", 160)
-                engine.say(fa_text)
-                engine.runAndWait()
-                engine.stop()
-        finally:
-            if pause_mic:
-                time.sleep(0.15)
-                self._paused_for_tts = False
-
-    def test_connection(self) -> dict:
-        results = ["✅ موتور رایگان بدون کلید فعال است"]
-        cfg_snapshot = dict(self.cfg)
-
-        def _check_google():
-            _, data = http_request(
-                "GET",
-                "https://translate.googleapis.com/translate_a/single?client=gtx&sl=fa&tl=tk&dt=t&q=سلام",
-                cfg_snapshot,
-                timeout=10,
-            )
-            if isinstance(data, list) and data:
-                return "✅ Google Translate متصل است"
-            return "⚠️ پاسخ غیرمنتظره از سرویس ترجمه"
-
-        def _check_edge():
-            if edge_tts is None:
-                return "❌ کتابخانه edge-tts نصب نیست"
-            audio = self._edge_tts_to_audio("Salam", "tr-TR-EmelNeural", "+0%")
-            if audio is not None:
-                return "✅ Edge TTS (گوینده ترکمنی) آماده است"
-            return "❌ Edge TTS وصل نشد (اینترنت/پروکسی را بررسی کن)"
-
-        def _check_sr():
-            if sr is None:
-                return "❌ SpeechRecognition نصب نیست"
-            return "✅ SpeechRecognition نصب است (Google Speech)"
-
-        ex = concurrent.futures.ThreadPoolExecutor(max_workers=3)
-        try:
-            f1 = ex.submit(_check_google)
-            f2 = ex.submit(_check_edge)
-            f3 = ex.submit(_check_sr)
-            for f in (f1, f2, f3):
-                try:
-                    results.append(f.result(timeout=14))
-                except Exception as e:
-                    results.append(f"❌ خطا: {e}")
-        finally:
-            ex.shutdown(wait=False)
-
-        return {"ok": True, "message": "\n".join(results)}
-
-
-class JsApi:
-    def __init__(self, engine: VoiceBridgeEngine):
-        self.engine = engine
-
-    def get_initial_state(self, *args, **kwargs):
-        return self.engine.get_initial_state()
-
-    def poll_events(self, *args, **kwargs):
-        return self.engine.drain_events()
-
-    def toggle_live(self, mode="tk_to_fa", *args, **kwargs):
-        if isinstance(mode, dict):
-            mode = mode.get("mode", "tk_to_fa")
-        return self.engine.toggle_live(str(mode))
-
-    def update_config(self, cfg=None, *args, **kwargs):
-        if not isinstance(cfg, dict):
-            cfg = {}
-        return self.engine.update_config(cfg)
-
-    def send_quick_text(self, text="", *args, **kwargs):
-        if isinstance(text, dict):
-            text = text.get("text", "")
-        return self.engine.send_quick_text(str(text or ""))
-
-    def replay_turkmen(self, text="", *args, **kwargs):
-        if isinstance(text, dict):
-            text = text.get("text", "")
-        return self.engine.replay_turkmen(str(text or ""))
-
-    def test_connection(self, *args, **kwargs):
-        return self.engine.test_connection()
-
-    def quit(self, *args, **kwargs):
-        threading.Thread(target=lambda: (time.sleep(0.2), os._exit(0)), daemon=True).start()
-        return {"ok": True}
-
-
-def start_fallback_server(engine: VoiceBridgeEngine, web_dir: Path) -> int:
-    class Handler(http.server.SimpleHTTPRequestHandler):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, directory=str(web_dir), **kwargs)
-
-        def log_message(self, format, *args):
+            self.slider_max.setValue(int(float(c.get("max_utterance_sec", 18))))
+        except Exception:
             pass
+        self.chk_pause.setChecked(c.get("pause_mic_during_tts", False))
 
-        def _send_json(self, obj, code=200):
-            raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
-
-        def do_GET(self):
-            if self.path == "/api/state":
-                return self._send_json(engine.get_initial_state())
-            if self.path == "/api/events":
-                return self._send_json(engine.drain_events())
-            if self.path == "/api/test":
-                return self._send_json(engine.test_connection())
-            return super().do_GET()
-
-        def do_POST(self):
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length).decode("utf-8", errors="replace") if length else "{}"
-            try:
-                payload = json.loads(body) if body else {}
-            except Exception:
-                payload = {}
-            if self.path == "/api/toggle":
-                return self._send_json(engine.toggle_live(payload.get("mode", "tk_to_fa")))
-            if self.path == "/api/config":
-                return self._send_json(engine.update_config(payload))
-            if self.path == "/api/quick_text":
-                return self._send_json(engine.send_quick_text(payload.get("text", "")))
-            if self.path == "/api/replay":
-                return self._send_json(engine.replay_turkmen(payload.get("text", "")))
-            if self.path == "/api/quit":
-                self._send_json({"ok": True})
-                threading.Thread(target=lambda: (time.sleep(0.2), os._exit(0)), daemon=True).start()
-                return
-            return self._send_json({"error": "Not found"}, code=404)
-
-    class ThreadedTCPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
-        daemon_threads = True
-
-    server = ThreadedTCPServer(("127.0.0.1", 0), Handler)
-    port = server.server_address[1]
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return port
-
-
-def _create_window(api: JsApi, index_file: Path):
-    window = webview.create_window(
-        APP_TITLE,
-        url=index_file.as_uri(),
-        js_api=api,
-        width=1080,
-        height=660,
-        min_size=(760, 480),
-        resizable=True,
-        maximizable=True,
-        minimizable=True,
-        background_color="#060a16",
-    )
-    window.events.closed += lambda: api.engine.stop_live()
-    return window
-
-
-def _run_app() -> int:
-    log_debug("=" * 60)
-    log_debug(f"App starting • Python {sys.version.split()[0]} • frozen={getattr(sys, 'frozen', False)}")
-
-    engine = VoiceBridgeEngine()
-    web_dir = find_web_dir()
-
-    if web_dir is None:
-        show_error_dialog(
-            "VoiceBridge - فایل‌ها پیدا نشد",
-            f"فایل index.html پیدا نشد.\nلاگ: {DEBUG_LOG_PATH}",
-        )
-        return 1
-
-    index_file = web_dir / "index.html"
-
-    if webview is not None:
-        api = JsApi(engine)
-
-        # تلاش ۱: WebView2 / EdgeChromium (پنجره‌ی مدرن ویندوز)
+    def closeEvent(self, event):
         try:
-            _create_window(api, index_file)
-            log_debug("pywebview: starting with edgechromium...")
-            webview.start(gui="edgechromium", debug=False)
-            return 0
-        except Exception as e:
-            log_exception("pywebview_edgechromium", e)
-
-        # تلاش ۲: بک‌اند پیش‌فرض pywebview
-        try:
-            _create_window(api, index_file)
-            log_debug("pywebview: starting with default gui...")
-            webview.start(debug=False)
-            return 0
-        except Exception as e:
-            log_exception("pywebview_default", e)
-
-    # تلاش ۳: مرورگر سیستمی (فقط در صورت شکست کامل pywebview)
-    log_debug("falling back to browser HTTP server")
-    try:
-        port = start_fallback_server(engine, web_dir)
-        url = f"http://127.0.0.1:{port}/index.html"
-        webbrowser.open(url)
-        while True:
-            time.sleep(1)
-    except KeyboardInterrupt:
-        engine.stop_live()
-        return 0
-    except Exception as e:
-        log_exception("fallback_server", e)
-        show_error_dialog(
-            "VoiceBridge - خطا",
-            f"اجرای برنامه با خطا مواجه شد:\n{e}\n\nلاگ: {DEBUG_LOG_PATH}",
-        )
-        return 1
+            self.engine.stop_live()
+        except Exception:
+            pass
+        event.accept()
 
 
 def main():
-    try:
-        code = _run_app()
-        sys.exit(code)
-    except SystemExit:
-        raise
-    except Exception as e:
-        log_exception("main", e)
-        show_error_dialog(
-            "VoiceBridge - خطای غیرمنتظره",
-            f"{e}\n\nلاگ: {DEBUG_LOG_PATH}",
-        )
-        sys.exit(1)
+    app = QApplication(sys.argv)
+    app.setStyleSheet(QSS)
+    win = MainWindow()
+    win.show()
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":
