@@ -1,7 +1,10 @@
+PyQt6
+numpy
 sounddevice
 soundfile
-numpy
 edge-tts
-pywebview
 pyttsx3
-SpeechRecognition
+faster-whisper
+ctranslate2
+transformers
+sentencepiece

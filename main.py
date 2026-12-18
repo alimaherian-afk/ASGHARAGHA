@@ -1,3 +1,4 @@
+import html
 import math
 import random
 import sys
@@ -6,7 +7,7 @@ import threading
 from PyQt6.QtCore import Qt, QTimer, QPointF, QRectF
 from PyQt6.QtGui import (
     QPainter, QColor, QPen, QFont, QPolygonF, QShortcut, QKeySequence,
-    QRadialGradient, QLinearGradient, QBrush, QPainterPath,
+    QRadialGradient, QLinearGradient, QBrush, QPainterPath, QIcon, QPixmap,
 )
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -24,6 +25,9 @@ from engine import (
 # پالت رنگی حرفه‌ای مترجم (آبی / فیروزه‌ای / زمردی) — مثل Google Translate & DeepL
 # ============================================================
 QSS = """
+* {
+    font-family: "Vazirmatn", "Segoe UI", "Tahoma", sans-serif;
+}
 QMainWindow, QWidget#root {
     background: #071020;
     color: #e8f1fa;
@@ -48,6 +52,15 @@ QPushButton {
 }
 QPushButton:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #38bdf8, stop:1 #0ea5e9); }
 QPushButton:pressed { background: #0369a1; padding-top: 11px; }
+QPushButton[kind="cyan"] {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #22d3ee, stop:1 #0891b2);
+    border: 1px solid rgba(165, 243, 252, 0.55);
+}
+QPushButton[kind="cyan"]:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #67e8f9, stop:1 #22d3ee);
+    border: 1px solid rgba(207, 250, 254, 0.8);
+}
+QPushButton[kind="cyan"]:pressed { background: #0e7490; padding-top: 11px; }
 QPushButton[kind="green"] {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #10b981, stop:1 #059669);
 }
@@ -137,6 +150,31 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none;
 
 BTN_CYAN = "cyan"
 BTN_DANGER = "danger"
+
+
+def make_app_icon() -> QIcon:
+    """لوگوی ساده‌ی «کره‌ی نئونی» که به‌جای آیکون پیش‌فرض Qt روی نوار وظیفه/عنوان پنجره نشان داده می‌شود."""
+    size = 128
+    pix = QPixmap(size, size)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    rg = QRadialGradient(size * 0.42, size * 0.38, size * 0.62)
+    rg.setColorAt(0.0, QColor(125, 211, 252))
+    rg.setColorAt(0.55, QColor(14, 165, 233))
+    rg.setColorAt(1.0, QColor(3, 55, 90))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(rg))
+    p.drawEllipse(QRectF(6, 6, size - 12, size - 12))
+
+    p.setPen(QPen(QColor(16, 185, 129, 200), 3))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawArc(QRectF(14, 14, size - 28, size - 28), 30 * 16, 120 * 16)
+    p.drawArc(QRectF(14, 14, size - 28, size - 28), 210 * 16, 120 * 16)
+
+    p.end()
+    return QIcon(pix)
 
 
 def style_panel(widget: QFrame):
@@ -345,11 +383,11 @@ class WinSoundDiagram(QWidget):
         p.drawRoundedRect(26, 92, 324, 48, 6, 6)
         p.setPen(QColor("#f8fafc"))
         p.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
-        name1 = "VoiceMeeter Output / CABLE Output" if self.mode == "playback" else "VoiceMeeter Output (B1)"
+        name1 = "VoiceMeeter Input" if self.mode == "playback" else "VoiceMeeter Output (B1)"
         p.drawText(72, 112, name1)
         p.setPen(QColor("#34d399"))
         p.setFont(QFont("Segoe UI", 8))
-        sub1 = "✓ Default Device — صدای میکس ویدیو + میکروفون" if self.mode == "recording" else "✓ Default Device — خروجی صدای ترجمه"
+        sub1 = "✓ Default Device — میکروفون برنامه‌ی تماس (فقط صدای ترجمه)" if self.mode == "recording" else "✓ Default Device — خروجی صدای برنامه‌ی تماس"
         p.drawText(72, 130, sub1)
         p.setBrush(QColor("#10b981"))
         p.setPen(Qt.PenStyle.NoPen)
@@ -449,14 +487,16 @@ class MainWindow(QMainWindow):
         banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
         banner.setStyleSheet("""
             background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                stop:0 rgba(14, 165, 233, 0.15),
-                stop:0.5 rgba(16, 185, 129, 0.12),
-                stop:1 rgba(14, 165, 233, 0.15));
-            color: #a7f3d0;
-            border: 1px solid rgba(56, 189, 248, 0.3);
-            border-radius: 10px;
-            padding: 6px;
-            font-weight: 700;
+                stop:0 rgba(236, 72, 153, 0.10),
+                stop:0.5 rgba(14, 165, 233, 0.16),
+                stop:1 rgba(236, 72, 153, 0.10));
+            color: #fbcfe8;
+            border: 1px solid rgba(236, 72, 153, 0.35);
+            border-radius: 12px;
+            padding: 8px;
+            font-size: 13px;
+            font-weight: 800;
+            letter-spacing: 0.3px;
         """)
         main.addWidget(banner)
 
@@ -578,14 +618,20 @@ class MainWindow(QMainWindow):
         page = QWidget()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setStyleSheet(
+            "QScrollArea { border: none; background: transparent; } "
+            "QScrollArea > QWidget > QWidget { background: transparent; }"
+        )
         inner = QWidget()
+        inner.setStyleSheet("background: transparent;")
         v = QVBoxLayout(inner)
         v.setContentsMargins(0, 8, 0, 8)
         v.setSpacing(12)
 
         info = QLabel(
-            "✅ موتور رایگان فعال است. ترجمه با هوش مصنوعی رایگان (Pollinations) و پشتیبان MyMemory، "
-            "تشخیص صدا با Google Speech و گوینده با Edge TTS انجام می‌شود."
+            "✅ موتور محلی/آفلاین فعال است. تشخیص گفتار با Whisper و ترجمه با NLLB-200 "
+            "کاملاً روی سیستم خودت اجرا می‌شود (بدون نیاز به اینترنت)، و گوینده با Edge TTS "
+            "(نیاز به اینترنت) یا pyttsx3 آفلاین پخش می‌شود."
         )
         info.setWordWrap(True)
         info.setStyleSheet("""
@@ -605,13 +651,13 @@ class MainWindow(QMainWindow):
         al.setSpacing(10)
         al.addWidget(QLabel("🎧 دستگاه‌های صدا"))
 
-        al.addWidget(QLabel("میکروفون ورودی (برای VoiceMeeter: CABLE Output را انتخاب کن):"))
+        al.addWidget(QLabel("میکروفون ورودی (برای VoiceMeeter: «VoiceMeeter Aux Output» را انتخاب کن):"))
         self.combo_mic = QComboBox()
         for idx, label in list_input_devices():
             self.combo_mic.addItem(label, idx)
         al.addWidget(self.combo_mic)
 
-        al.addWidget(QLabel("خروجی پخش TTS (برای گوش خودت: Headphones؛ برای ویدیو چت: CABLE Input):"))
+        al.addWidget(QLabel("خروجی پخش TTS (برای VoiceMeeter: «VoiceMeeter Aux Input» را انتخاب کن):"))
         self.combo_spk = QComboBox()
         for idx, label in list_output_devices():
             self.combo_spk.addItem(label, idx)
@@ -713,7 +759,12 @@ class MainWindow(QMainWindow):
         page = QWidget()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setStyleSheet(
+            "QScrollArea { border: none; background: transparent; } "
+            "QScrollArea > QWidget > QWidget { background: transparent; }"
+        )
         inner = QWidget()
+        inner.setStyleSheet("background: transparent;")
         v = QVBoxLayout(inner)
         v.setContentsMargins(0, 8, 0, 8)
         v.setSpacing(12)
@@ -735,53 +786,58 @@ class MainWindow(QMainWindow):
             bl.addWidget(WinSoundDiagram(mode=mode))
             v.addWidget(box)
 
-        title = QLabel("📘 راهنمای VoiceMeeter + Virtual Cable")
+        title = QLabel("📘 راهنمای VoiceMeeter Banana (مسیر دوطرفه)")
         title.setStyleSheet("color: #38bdf8; font-size: 16px; font-weight: 900; padding: 6px 0;")
         v.addWidget(title)
 
         add_paragraph(
-            "۱) مقدمه: شما VoiceMeeter Banana و Virtual Cable را نصب کرده‌اید و می‌خواهید برنامه‌ی "
-            "VoiceBridge صدای ترکیب‌شده‌ی VoiceMeeter (یعنی هم صدای ویدیو/تماس و هم صدای میکروفون خودتان) "
-            "را از طریق CABLE Output بشنود و ترجمه کند. این دقیقاً همان کاری است که برنامه انجام می‌دهد."
+            "۱) نصب: نسخه‌ی Banana از vb-audio.com را نصب و ویندوز را ری‌استارت کن. به Virtual "
+            "Cable جداگانه نیازی نیست؛ Banana خودش دو «کابل مجازی» مستقل دارد: یکی فقط برای "
+            "فرستادن صدای ترجمه‌شده به طرف مقابل (باس B1)، یکی فقط برای شنیدن ترکیب صدای خودت و "
+            "طرف مقابل توسط VoiceBridge (باس B2). این جدایی از ایجاد اکو/تداخل جلوگیری می‌کند."
         )
 
         add_paragraph(
-            "۲) تنظیمات VoiceMeeter (پیشنهادی):\n"
-            "• Hardware Input 1 (میکروفون هدست شما) → A1 (گوش خودت) و B1 (به سمت ویدیو چت)\n"
-            "• Virtual Input (صدای ویدیو چت) → A1 (گوش خودت) و B1\n"
-            "• A1 → Headphones (هندزفری شما)\n"
-            "• B1 → CABLE Input (تا در CABLE Output ظاهر شود)"
+            "۲) تنظیمات داخل VoiceMeeter:\n"
+            "• Hardware Input 1 (میکروفون هدست تو) → فقط B2 را فعال کن\n"
+            "• Virtual Input 1 (از برنامه‌ی تماس می‌آید) → B2 را فعال کن، و اگر می‌خوای صدای اصلی "
+            "طرف مقابل را هم بشنوی، A1 را هم فعال کن\n"
+            "• Virtual Input 2 (خروجی ترجمه‌ی VoiceBridge) → B1 را فعال کن، و اگر خواستی خودت هم "
+            "ترجمه را بشنوی، A1 را هم فعال کن"
         )
 
         add_paragraph(
-            "۳) در ویندوز (mmsys.cpl) تنظیمات زیر را انجام بده:\n"
-            "• تب Playback: «CABLE Input» را پیش‌فرض کن (تا صدای TTS ترکمنی به ویدیو چت برود)\n"
-            "• تب Recording: «CABLE Output» را پیش‌فرض کن (تا برنامه صدای میکس‌شده را بگیرد)\n"
-            "• در تب Recording → CABLE Output → Properties → Listen → تیک «Listen to this device» "
-            "را بزن و از Headphones پخش کن تا خودت هم صدای ترجمه را بشنوی"
+            "۳) در برنامه‌ی تماس تصویری (واتس‌اپ/تلگرام/زوم/دیسکورد و...):\n"
+            "• خروجی صدا (Speaker) → «VoiceMeeter Input (VB-Audio VoiceMeeter VAIO)»\n"
+            "• میکروفون (Microphone) → «VoiceMeeter Output (VB-Audio VoiceMeeter VAIO)» — این "
+            "باس فقط حامل صدای ترجمه‌شده است، نه صدای خام تو\n"
+            "اگر برنامه‌ی تماس چنین تنظیماتی نداشت، به‌جایش در ویندوز (mmsys.cpl) این دو را "
+            "پیش‌فرض سیستم کن."
         )
 
         add_diagram("🖼️ نمای شماتیک تب Playback (پخش)", "playback")
         add_diagram("🖼️ نمای شماتیک تب Recording (ضبط)", "recording")
 
         add_paragraph(
-            "۴) در برنامه:\n"
-            "• تب تنظیمات → «میکروفون ورودی» را روی CABLE Output بگذار\n"
-            "• «خروجی پخش TTS» را روی Headphones (یا CABLE Input) بگذار — این تعیین می‌کند صدای ترجمه کجا پخش شود\n"
-            "• دکمه‌ی «شروع مکالمه زنده (F4)» را بزن\n"
-            "• هر بار که گوینده‌ای صحبت می‌کند، برنامه زبان را خودکار تشخیص می‌دهد "
-            "  (فارسی بود → ترکمنی ترجمه + پخش؛ ترکمنی بود → فارسی ترجمه + نمایش/پخش)"
+            "۴) در تب «تنظیمات» همین برنامه:\n"
+            "• «میکروفون ورودی» → «VoiceMeeter Aux Output (VB-Audio VoiceMeeter AUX VAIO)»\n"
+            "• «خروجی پخش TTS» → «VoiceMeeter Aux Input (VB-Audio VoiceMeeter AUX VAIO)»\n"
+            "• دکمه‌ی «شروع مکالمه زنده (F4)» را بزن؛ زبان هر جمله خودکار تشخیص داده می‌شود "
+            "(فارسی ↔ ترکمنی/ترکی) و بر همین اساس ترجمه+پخش انجام می‌شود"
         )
 
         add_paragraph(
             "۵) چرا ترجمه انجام نمی‌شود؟\n"
-            "• در برنامه‌ی تست، اگر «میکروفون فعال است (سطح دریافتی: X%)» با X > 0 دیدی، یعنی صدا به برنامه می‌رسد\n"
-            "• اگر X = 0 بود، یعنی میکس VoiceMeeter به CABLE Output نمی‌رسد — تنظیمات B1 در VoiceMeeter را بررسی کن"
+            "• اگر در «تست سرویس‌ها» سطح میکروفون صفر بود، یعنی مسیر B2 در VoiceMeeter درست وصل "
+            "نشده — نوارهای Hardware Input 1 و Virtual Input 1 را بررسی کن\n"
+            "• اگر طرف مقابل چیزی نمی‌شنود، دکمه‌ی B1 زیر «Virtual Input 2» را بررسی کن و مطمئن "
+            "شو میکروفون برنامه‌ی تماس واقعاً روی «VoiceMeeter Output» تنظیم شده"
         )
 
         add_paragraph(
-            "۶) جلوگیری از حلقه‌ی صدا: وقتی برنامه TTS پخش می‌کند، میکروفون را به‌طور خودکار "
-            "به مدت زمان پخش خاموش می‌کند تا صدای ترجمه دوباره ترجمه نشود. این محافظت خودکار است."
+            "۶) با این چیدمان، صدای ترجمه‌شده هیچ‌وقت وارد باس B2 نمی‌شود، پس خودِ VoiceBridge "
+            "صدای خودش را دوباره نمی‌شنود و اکو/حلقه‌ی صوتی پیش نمی‌آید — جدا بودن دو کابل مجازی "
+            "همین را تضمین می‌کند (مکانیزم خاموش‌کردن موقت میکروفون حین پخش هم به‌عنوان محافظ اضافه فعال است)."
         )
 
         add_paragraph(
@@ -831,10 +887,10 @@ class MainWindow(QMainWindow):
             self.viz_percent.setText("0%")
 
     def _on_tk_sub(self, payload):
-        src = payload.get("source", "")
-        tr = payload.get("translated", "")
-        engine = payload.get("engine", "AI Free")
-        html = (
+        src = html.escape(payload.get("source", ""))
+        tr = html.escape(payload.get("translated", ""))
+        engine = html.escape(payload.get("engine", "AI Free"))
+        html_block = (
             '<div style="background: rgba(14, 165, 233, 0.12); '
             'padding: 10px; border-radius: 10px; margin: 4px 0; '
             'border-left: 3px solid #38bdf8;">'
@@ -843,15 +899,15 @@ class MainWindow(QMainWindow):
             f'<div style="color:#7dd3fc; font-size:10px; margin-top:4px;">{engine}</div>'
             '</div>'
         )
-        self.tk_feed.append(html)
+        self.tk_feed.append(html_block)
         sb = self.tk_feed.verticalScrollBar()
         sb.setValue(sb.maximum())
 
     def _on_fa_tk(self, payload):
-        src = payload.get("source", "")
-        tr = payload.get("translated", "")
-        engine = payload.get("engine", "AI Free")
-        html = (
+        src = html.escape(payload.get("source", ""))
+        tr = html.escape(payload.get("translated", ""))
+        engine = html.escape(payload.get("engine", "AI Free"))
+        html_block = (
             '<div style="background: rgba(16, 185, 129, 0.12); '
             'padding: 10px; border-radius: 10px; margin: 4px 0; '
             'border-left: 3px solid #10b981;">'
@@ -860,7 +916,7 @@ class MainWindow(QMainWindow):
             f'<div style="color:#34d399; font-size:10px; margin-top:4px;">{engine}</div>'
             '</div>'
         )
-        self.fa_feed.append(html)
+        self.fa_feed.append(html_block)
         sb = self.fa_feed.verticalScrollBar()
         sb.setValue(sb.maximum())
 
@@ -942,7 +998,10 @@ class MainWindow(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     app.setStyleSheet(QSS)
+    icon = make_app_icon()
+    app.setWindowIcon(icon)
     win = MainWindow()
+    win.setWindowIcon(icon)
     win.show()
     sys.exit(app.exec())
 

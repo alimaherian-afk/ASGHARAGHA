@@ -6,9 +6,6 @@ import tempfile
 import threading
 import time
 import traceback
-import urllib.error
-import urllib.parse
-import urllib.request
 import uuid
 from collections import deque
 from pathlib import Path
@@ -32,14 +29,41 @@ try:
 except Exception:
     pyttsx3 = None
 
+# --- موتور آفلاین/محلی تشخیص‌گفتار و ترجمه (بدون نیاز به اینترنت/VPN بعد از دانلود اولیه مدل) ---
+try:
+    from faster_whisper import WhisperModel
+except Exception:
+    WhisperModel = None
+
+try:
+    import ctranslate2
+    from transformers import AutoTokenizer
+except Exception:
+    ctranslate2 = None
+    AutoTokenizer = None
+
 CONFIG_PATH = Path.home() / ".voicebridge_pyqt.json"
 DEBUG_LOG_PATH = Path.home() / ".voicebridge_pyqt_debug.log"
-GOOGLE_SPEECH_KEY = "AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw"
-BROWSER_UA = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/126.0.0.0 Safari/537.36"
-)
+
+# سایز مدل Whisper: tiny/base/small/medium/large-v3 — هرچه بزرگ‌تر، دقیق‌تر ولی کندتر روی CPU
+# حجم دانلود تقریبی: tiny~75MB, base~145MB, small~500MB, medium~1.5GB, large-v3~3GB
+WHISPER_MODEL_SIZE = os.environ.get("VB_WHISPER_SIZE", "medium")
+# مدل NLLB-200 تبدیل‌شده به فرمت ctranslate2 با کوانتیزه‌ی int8 (سبک و سریع روی CPU)
+# حجم دانلود تقریبی: 600M~650MB, 1.3B~1.4GB, 3.3B~3.5GB — هرچه بزرگ‌تر، ترجمه طبیعی‌تر ولی کندتر
+NLLB_CT2_MODEL = os.environ.get("VB_NLLB_MODEL", "OpenNMT/nllb-200-distilled-1.3B-ct2-int8")
+NLLB_HF_TOKENIZER = os.environ.get("VB_NLLB_TOKENIZER", "facebook/nllb-200-distilled-1.3B")
+
+# نگاشت زبان‌ها: کد Whisper (ISO-639-1) <-> کد NLLB-200 (FLORES-200)
+# برای افزودن زبان جدید فقط کافیست اینجا یک ردیف اضافه کنی.
+WHISPER_TO_NLLB = {
+    "fa": "pes_Arab",   # فارسی
+    "tk": "tuk_Latn",   # ترکمنی
+    "tr": "tur_Latn",   # ترکی استانبولی
+    "az": "azj_Latn",   # آذری
+    "uz": "uzn_Latn",   # ازبکی
+    "ru": "rus_Cyrl",   # روسی
+    "en": "eng_Latn",   # انگلیسی
+}
 
 EDGE_TTS_VOICES = [
     ("tr-TR-EmelNeural", "Emel (زن - ترکمنی/ترکی)"),
@@ -66,23 +90,6 @@ def log_debug(msg):
 def log_exception(ctx, exc):
     tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     log_debug(f"EXCEPTION in {ctx}: {exc!r}\n{tb}")
-
-
-def sanitize_url(url):
-    parts = urllib.parse.urlsplit(url)
-
-    def _enc(s):
-        out = []
-        for ch in s:
-            if ord(ch) < 128:
-                out.append(ch)
-            else:
-                out.append(urllib.parse.quote(ch, safe=""))
-        return "".join(out)
-
-    return urllib.parse.urlunsplit(
-        (parts.scheme, parts.netloc, _enc(parts.path), _enc(parts.query), parts.fragment)
-    )
 
 
 def load_config():
@@ -190,47 +197,6 @@ def get_effective_http_proxy(cfg):
     return None
 
 
-def build_opener(cfg):
-    proxy = get_effective_http_proxy(cfg)
-    if proxy:
-        return urllib.request.build_opener(
-            urllib.request.ProxyHandler({"http": proxy, "https": proxy})
-        )
-    if bool(cfg.get("use_env_proxy", True)):
-        env_https = (os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or "").strip()
-        env_http = (os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or "").strip()
-        if env_https.lower().startswith("socks") or env_http.lower().startswith("socks"):
-            return urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        return urllib.request.build_opener(urllib.request.ProxyHandler())
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-
-def http_request(method, url, cfg, data=None, headers=None, timeout=25):
-    url = sanitize_url(url)
-    opener = build_opener(cfg)
-    req_headers = {
-        "User-Agent": BROWSER_UA,
-        "Accept": "*/*",
-        "Accept-Language": "fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7",
-    }
-    if headers:
-        req_headers.update(headers)
-    req = urllib.request.Request(url=url, data=data, headers=req_headers, method=method)
-    try:
-        with opener.open(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            try:
-                return resp.status, json.loads(raw) if raw else {}
-            except Exception:
-                return resp.status, raw
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"HTTP {e.code}: {e.reason}") from e
-    except urllib.error.URLError as e:
-        raise RuntimeError(f"خطای شبکه/پروکسی: {e.reason}") from e
-    except socket.timeout:
-        raise RuntimeError("تایم‌اوت اتصال")
-
-
 def turkmen_to_natural_phonetics(text):
     out = []
     for ch in text:
@@ -271,134 +237,88 @@ def has_persian_chars(text):
     return False
 
 
-def google_speech_stt(cfg, audio_16k, lang):
-    pcm16 = (np.clip(audio_16k, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
-    url = (
-        "https://www.google.com/speech-api/v2/recognize"
-        f"?client=chromium&lang={urllib.parse.quote(lang)}"
-        f"&key={GOOGLE_SPEECH_KEY}&output=json"
-    )
-    _, raw = http_request(
-        "POST", url, cfg, data=pcm16,
-        headers={"Content-Type": "audio/l16; rate=16000; channels=1"},
-        timeout=20,
-    )
-    text_raw = raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False)
-    for line in text_raw.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            obj = json.loads(line)
-        except Exception:
-            continue
-        results = obj.get("result") or []
-        if results:
-            alts = results[0].get("alternative") or []
-            if alts and alts[0].get("transcript"):
-                out = str(alts[0]["transcript"]).strip()
-                try:
-                    conf = float(alts[0].get("confidence", 0.65))
-                except Exception:
-                    conf = 0.65
-                if out:
-                    return out, conf
-    raise RuntimeError("صدایی تشخیص داده نشد")
+_whisper_model = None
+_whisper_lock = threading.Lock()
+_nllb_translator = None
+_nllb_tokenizer = None
+_nllb_lock = threading.Lock()
+
+
+def _get_whisper():
+    """بارگذاری تنبل (lazy) مدل Whisper محلی. بار اول این مدل (چند صد مگابایت تا ~1.5GB
+    بسته به WHISPER_MODEL_SIZE) از huggingface دانلود و روی دیسک کش می‌شود؛ از آن به بعد
+    کاملاً آفلاین کار می‌کند."""
+    global _whisper_model
+    if WhisperModel is None:
+        raise RuntimeError("کتابخانه‌ی faster-whisper نصب نیست (pip install faster-whisper)")
+    with _whisper_lock:
+        if _whisper_model is None:
+            log_debug(f"loading local Whisper model: {WHISPER_MODEL_SIZE}")
+            _whisper_model = WhisperModel(WHISPER_MODEL_SIZE, device="cpu", compute_type="int8")
+        return _whisper_model
+
+
+def _get_nllb():
+    """بارگذاری تنبل مدل ترجمه‌ی محلی NLLB-200 (نسخه‌ی ctranslate2، سبک و سریع روی CPU)."""
+    global _nllb_translator, _nllb_tokenizer
+    if ctranslate2 is None or AutoTokenizer is None:
+        raise RuntimeError(
+            "کتابخانه‌های ctranslate2/transformers نصب نیستند "
+            "(pip install ctranslate2 transformers sentencepiece)"
+        )
+    with _nllb_lock:
+        if _nllb_translator is None:
+            log_debug(f"loading local NLLB-200 model: {NLLB_CT2_MODEL}")
+            _nllb_translator = ctranslate2.Translator(NLLB_CT2_MODEL, device="cpu", compute_type="int8")
+            _nllb_tokenizer = AutoTokenizer.from_pretrained(NLLB_HF_TOKENIZER)
+        return _nllb_translator, _nllb_tokenizer
 
 
 def auto_detect_and_transcribe(cfg, audio_16k):
-    try:
-        fa_text, fa_conf = google_speech_stt(cfg, audio_16k, "fa-IR")
-        if fa_text and has_persian_chars(fa_text) and fa_conf >= 0.55:
-            return "fa", fa_text, fa_conf
-    except Exception:
-        pass
-    last = None
-    for lang in ("tk-TM", "tr-TR", "az-AZ"):
-        try:
-            tk_text, tk_conf = google_speech_stt(cfg, audio_16k, lang)
-            if tk_text:
-                return "tk", tk_text, tk_conf
-        except Exception as e:
-            last = e
-    raise RuntimeError(f"تشخیص صدا انجام نشد: {last}")
-
-
-def pollinations_translate(cfg, text, direction):
-    if direction == "tk_to_fa":
-        system_prompt = (
-            "You are a professional translator. Translate the user's Turkmen text into natural, "
-            "fluent everyday Persian. Output ONLY the Persian translation with no quotes, "
-            "no explanations, and no extra notes."
-        )
-    else:
-        system_prompt = (
-            "You are a professional translator. Translate the user's Persian text into natural everyday Turkmen "
-            "using standard Latin Turkmen orthography (ä, ö, ü, ý, ž, ş, ç, ň). "
-            "Output ONLY the Turkmen translation with no quotes, no explanations, and no extra notes."
-        )
-    payload = {
-        "model": "openai",
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": text},
-        ],
-        "temperature": 0.2,
-    }
-    data_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    _, resp = http_request(
-        "POST",
-        "https://text.pollinations.ai/openai",
-        cfg,
-        data=data_bytes,
-        headers={"Content-Type": "application/json; charset=utf-8"},
-        timeout=30,
+    """تشخیص زبان + تبدیل گفتار به متن، کاملاً محلی (آفلاین) با Whisper.
+    خروجی: ("fa" یا "tk", متن, احتمال تشخیص زبان)."""
+    model = _get_whisper()
+    segments, info = model.transcribe(
+        audio_16k, language=None, vad_filter=False, beam_size=1
     )
-    out = ""
-    if isinstance(resp, dict):
-        choices = resp.get("choices") or []
-        if choices:
-            msg = choices[0].get("message") or {}
-            out = str(msg.get("content") or "").strip()
-    elif isinstance(resp, str):
-        out = resp.strip()
+    text = " ".join(seg.text for seg in segments).strip()
+    if not text:
+        raise RuntimeError("صدایی تشخیص داده نشد")
 
-    if not out:
-        raise RuntimeError("پاسخ خالی از هوش مصنوعی رایگان")
+    detected = (info.language or "").lower()
+    prob = float(getattr(info, "language_probability", 0.0) or 0.0)
 
-    for tag in ("</think>", "Translation:", "ترجمه:"):
-        if tag in out:
-            out = out.split(tag, 1)[-1].strip()
-    return out.strip()
-
-
-def mymemory_translate(cfg, text, direction):
-    sl, tl = ("tk", "fa") if direction == "tk_to_fa" else ("fa", "tk")
-    url = (
-        "https://api.mymemory.translated.net/get?"
-        f"q={urllib.parse.quote(text, safe='')}&langpair={sl}|{tl}"
-    )
-    _, data = http_request("GET", url, cfg, timeout=20)
-    if isinstance(data, dict):
-        out = ((data.get("responseData") or {}).get("translatedText") or "").strip()
-        if out:
-            return out
-    raise RuntimeError("پاسخ خالی از MyMemory")
+    # اگر Whisper زبان را فارسی تشخیص داد و متن واقعاً حروف فارسی دارد → فارسی
+    if detected == "fa" and has_persian_chars(text):
+        return "fa", text, prob
+    # اگر متن حروف فارسی دارد ولی Whisper زبان دیگری گفته (مثلاً دری/عربی اشتباه)، باز هم فارسی حساب کن
+    if has_persian_chars(text):
+        return "fa", text, prob
+    # در غیر این صورت (ترکمنی/ترکی/آذری و مشابه) به‌عنوان «tk» در نظر گرفته می‌شود
+    return "tk", text, prob
 
 
 def free_translate_text(cfg, text, direction):
-    last_err = None
-    try:
-        return pollinations_translate(cfg, text, direction)
-    except Exception as e:
-        last_err = e
-        log_exception("pollinations_translate", e)
-    try:
-        return mymemory_translate(cfg, text, direction)
-    except Exception as e:
-        last_err = e
-        log_exception("mymemory_translate", e)
-    raise RuntimeError(f"ترجمه رایگان انجام نشد: {last_err}")
+    """ترجمه‌ی کاملاً محلی (آفلاین) با مدل NLLB-200.
+    direction: 'fa_to_tk' یا 'tk_to_fa'."""
+    translator, tokenizer = _get_nllb()
+    src_lang = WHISPER_TO_NLLB["fa"] if direction == "fa_to_tk" else WHISPER_TO_NLLB["tk"]
+    tgt_lang = WHISPER_TO_NLLB["tk"] if direction == "fa_to_tk" else WHISPER_TO_NLLB["fa"]
+
+    tokenizer.src_lang = src_lang
+    enc = tokenizer(text, return_tensors=None)
+    src_tokens = tokenizer.convert_ids_to_tokens(enc["input_ids"])
+
+    results = translator.translate_batch(
+        [src_tokens], target_prefix=[[tgt_lang]], beam_size=4, max_decoding_length=256,
+    )
+    out_tokens = results[0].hypotheses[0][1:]  # حذف توکن زبان مقصد از ابتدا
+    out_ids = tokenizer.convert_tokens_to_ids(out_tokens)
+    out_text = tokenizer.decode(out_ids, skip_special_tokens=True).strip()
+
+    if not out_text:
+        raise RuntimeError("ترجمه‌ی محلی خروجی خالی داد")
+    return out_text
 
 
 def edge_tts_to_audio(cfg, text, voice, rate):
@@ -840,52 +760,41 @@ class VoiceBridgeEngine(QObject):
             except Exception as e:
                 return f"❌ تست میکروفون: {e}"
 
-        def _ai_translate():
+        def _nllb_test():
             try:
-                out = pollinations_translate(self.cfg, "سلام", "fa_to_tk")
-                return f"✅ هوش مصنوعی رایگان متصل است → {out[:40]}"
+                t0 = time.time()
+                out = free_translate_text(self.cfg, "سلام، حالت چطوره؟", "fa_to_tk")
+                dt = time.time() - t0
+                return f"✅ ترجمه‌ی محلی (NLLB-200) آماده است ({dt:.1f}s) → {out[:40]}"
             except Exception as e:
-                return f"❌ هوش مصنوعی رایگان: {e}"
+                log_exception("test_nllb", e)
+                return f"❌ ترجمه‌ی محلی (NLLB-200): {e}"
 
-        def _mymemory():
+        def _whisper_test():
             try:
-                out = mymemory_translate(self.cfg, "سلام", "fa_to_tk")
-                return f"✅ MyMemory پشتیبان متصل است → {out[:40]}"
+                t0 = time.time()
+                _get_whisper()
+                dt = time.time() - t0
+                return f"✅ تشخیص گفتار محلی (Whisper، مدل «{WHISPER_MODEL_SIZE}») بارگذاری شد ({dt:.1f}s)"
             except Exception as e:
-                return f"❌ MyMemory: {e}"
-
-        def _speech():
-            try:
-                silence = np.zeros(8000, dtype=np.float32)
-                pcm16 = (silence * 32767.0).astype("<i2").tobytes()
-                url = (
-                    "https://www.google.com/speech-api/v2/recognize?client=chromium"
-                    f"&lang=fa-IR&key={GOOGLE_SPEECH_KEY}&output=json"
-                )
-                http_request(
-                    "POST", url, self.cfg, data=pcm16,
-                    headers={"Content-Type": "audio/l16; rate=16000; channels=1"},
-                    timeout=10,
-                )
-                return "✅ Google Speech (تشخیص صدا) متصل است"
-            except Exception as e:
-                return f"❌ Google Speech: {e}"
+                log_exception("test_whisper", e)
+                return f"❌ تشخیص گفتار محلی (Whisper): {e}"
 
         def _edge():
             if edge_tts is None:
                 return "❌ edge-tts نصب نیست"
             audio = edge_tts_to_audio(self.cfg, "Salam", "tr-TR-EmelNeural", "+0%")
             if audio is not None:
-                return "✅ Edge TTS آماده است"
-            return "❌ Edge TTS وصل نشد"
+                return "✅ Edge TTS آماده است (نیاز به اینترنت دارد)"
+            return "❌ Edge TTS وصل نشد (اگر pyttsx3 نصب باشد، به‌عنوان جایگزین آفلاین استفاده می‌شود)"
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
             for f in [
                 ex.submit(fn)
-                for fn in (_audio, _mic_live, _ai_translate, _mymemory, _speech, _edge)
+                for fn in (_audio, _mic_live, _whisper_test, _nllb_test, _edge)
             ]:
                 try:
-                    results.append(f.result(timeout=20))
+                    results.append(f.result(timeout=180))
                 except Exception as e:
                     results.append(f"❌ خطا: {e}")
         return "\n".join(results)
